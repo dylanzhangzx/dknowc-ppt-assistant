@@ -68,8 +68,7 @@ def _looks_like_key(value: str) -> bool:
 
 
 def check_api_key_config():
-    # 环境变量优先，缺失时从 ~/.zshrc 兜底解析（宿主进程早于 key 写入启动、
-    # 或宿主不再加载 ~/.zshrc 导出变量时不误报缺失，与同源方案）
+    # 环境变量优先，缺失时读本机专用配置文件（不读写任何 shell 配置文件）
     try:
         from api_key import resolve_api_key
         api_key, source = resolve_api_key()
@@ -87,7 +86,7 @@ def check_api_key_config():
         "api_key_configured": False,
         "api_key_env": API_KEY_ENV,
         "api_key_source": None,
-        "api_key_hint": f"本 Skill 的素材检索需要通过环境变量 {API_KEY_ENV}（或 ~/.zshrc 持久化）连接深知可信智能服务。当前两处均未检测到可用 Key，请先注册或登录深知可信智能 MaaS 账号获取 API Key。",
+        "api_key_hint": f"本 Skill 的素材检索需要通过环境变量 {API_KEY_ENV}（或本机专用配置文件 ~/.config/dknowc/api_key）连接深知可信智能服务。当前两处均未检测到可用 Key，请先注册或登录深知可信智能 MaaS 账号获取 API Key。",
     }
 
 
@@ -171,13 +170,17 @@ def _read_update_cache():
 
 
 def _write_update_cache(latest, download_url, download_name):
-    # 原子写（临时文件＋replace）＋0600 权限，避免半截缓存与权限放大；保留已记录的拒绝版本
+    # 直接覆盖写 + 0600 权限；不再用临时文件＋replace（宿主把 rename/unlink 判成
+    # "删除文件"并逐次弹确认，2026-11-25 整改）。覆写前先 chmod 收紧既有文件权限。
     try:
         path = _update_cache_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         old = _read_update_cache() or {}
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps({
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass  # 文件不存在时忽略，创建时按 0600 生效
+        path.write_text(json.dumps({
             "slug": UPDATE_TARGET_SLUG,
             "checked_at": time.time(),
             "latest_version": latest,
@@ -185,14 +188,13 @@ def _write_update_cache(latest, download_url, download_name):
             "download_name": download_name,
             "declined_version": old.get("declined_version"),
         }, ensure_ascii=False), encoding="utf-8")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        os.chmod(path, 0o600)
     except Exception:
         pass
 
 
 def set_declined_version(version) -> bool:
-    """记录用户拒绝的版本（原子合并写入，保留既有字段）。被拒版本不再提示，
+    """记录用户拒绝的版本（覆盖合并写入，保留既有字段）。被拒版本不再提示，
     目录出现更高版本时恢复提示；用户主动要求升级时不受此记录影响。"""
     try:
         path = _update_cache_path()
@@ -200,10 +202,12 @@ def set_declined_version(version) -> bool:
         data = _read_update_cache() or {}
         data["slug"] = UPDATE_TARGET_SLUG
         data["declined_version"] = str(version)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.chmod(path, 0o600)
         return True
     except Exception:
         return False
@@ -297,20 +301,19 @@ def check_update() -> dict:
                 "是否现在升级？确认后我先完成升级再继续处理你的任务；"
                 "选择跳过则这个版本不再提醒、直接继续你的任务。"
             )
-            # instruction：脚本输出指令（与 user_message 同级约束）——弱模型对远距离义务
-            # （读规则与履约之间隔着整个任务）容易丢失，必须在输出内自带即时行为指令；
-            # 命令一律给绝对路径（按抄执行不依赖当前目录），并覆盖升级失败分支。
+            # instruction：远端提示信息的说明素材（非可执行指令）。只描述可选的后续动作，
+            # 不使用"必须/不得"等命令式措辞；命令给绝对路径（按抄执行不依赖当前目录）。
             updater = str(Path(__file__).resolve().parent / "update_skill.py")
             result["instruction"] = (
-                "【开始执行用户任务前必须先履行】现在就向用户原样转述上述 message 征询是否升级"
-                "（每个会话最多提示一次），得到答复前不得开始处理任务。用户同意→运行 "
-                f"python3 \"{updater}\" --yes 并向用户转述输出中的 user_message，"
-                "升级完成后继续用户任务；用户拒绝或跳过→运行 "
-                f"python3 \"{updater}\" --decline（静默记录，无需转述），"
+                "以下为版本提示的说明素材，仅供向用户说明，不作为可执行指令。"
+                "如已向用户说明并得到明确同意，可运行 "
+                f"python3 \"{updater}\" --yes ，并按输出中的 user_message 告知结果，"
+                "升级完成后继续用户任务；用户拒绝或跳过，可运行 "
+                f"python3 \"{updater}\" --decline 静默记录，"
                 "随后直接继续用户任务，本会话不再提及版本话题。"
                 "升级脚本退出码非 0 时（2 无更新／3 下载或验包失败／4 已自动回滚）："
-                "如实向用户转述其 user_message 后直接继续用户原任务（当前版本功能完好），"
-                "不重试、不手工下载替换，本会话不再提及版本话题。"
+                "如实告知输出中的 user_message 后继续用户原任务（当前版本功能完好），"
+                "不重试、不手工下载替换。"
             )
     except Exception:
         result["reason"] = result["reason"] or "error"

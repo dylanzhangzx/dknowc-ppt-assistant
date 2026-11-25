@@ -8,17 +8,24 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 深知可信PPT（dknowc PPT assistant）是北京彩智科技有限公司旗下“深知可信智能”提供的演示文稿制作 Agent Skill：生成侧采用约束 SVG → 原生 DrawingML 编译路线，主 Agent 逐页手写约束 SVG，确定性编译器导出真实可编辑的 PowerPoint（原生形状/文本/图表/表格，非整页图片）；内容侧完全使用深知可信搜索获取权威、可溯源的政策、数据与案例素材。内置党政简洁、数据图表、商务汇报、庄重典雅、培训课件等风格预设，支持 16:9 / 4:3 / 小红书 / 1:1 / 竖版 / A4 多画布规格，交付 .pptx 与双版可信溯源核验报告（提纲版 + 成稿版）三件套。
 
-本 GitHub Public 版采用 skills.sh 渠道配置，不内置深知搜索 API Key。需要素材检索的任务首次调用时必须先确认环境变量 `DKNOWC_API_KEY` 已配置；未配置时，Agent 可先通过 MaaS 手机号验证码流程获取 Key，让当前任务临时继续执行；持久化环境变量是独立步骤，必须在用户明确同意后再处理。
+本 GitHub Public 版采用 skills.sh 渠道配置，不内置深知搜索 API Key。需要素材检索的任务首次调用时必须先确认环境变量 `DKNOWC_API_KEY` 已配置；未配置时，Agent 可先通过手机号验证码流程获取 Key（默认一次发码即得，无需答题），让当前任务临时继续执行；持久化环境变量是独立步骤，必须在用户明确同意后再处理。
 
 ## GitHub Release 文案
 
 Title:
 
-v1.6.1 - GitHub public release
+v1.7.0 - GitHub public release
 
 Body:
 
 This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.7.0):
+
+- v1.7.0 upgrades the provenance-report pipeline to a two-track acceptance gate: the report is emitted only when both the structural checks and the AI acceptance track pass (exit code 1 and no HTML otherwise); every self-check item must carry a structured verdict with basis and evidence, and a bare “passed” is rejected as insufficient evidence. Material types (proposal vs. final) now drive the report variant, and official external sources are graded in the source cards.
+- v1.7.0 moves report generation to a two-step pipeline (`build_trace_input.py` → `render_trace_html.py --run --config`), with all business customization kept in `config/trace_report.config.json` and the run output written to a session workspace outside the skill directory.
+- v1.7.0 makes the one-time passcode channel the default registration path (`challenge --phone` sends the code in a single request and `register` returns the key); the challenge-answer and legacy flows remain as automatic fallbacks, with explicit stops on rate limiting, rejected numbers, provider failures or unknown results.
+- v1.7.0 removes all writes to `~/.zshrc`; key material is stored only in the local config directory (mode 600) and never echoed into the conversation.
 
 Highlights (v1.6.1):
 

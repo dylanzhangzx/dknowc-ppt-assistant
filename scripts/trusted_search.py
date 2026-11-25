@@ -51,7 +51,7 @@ SKILL_ROOT = Path(__file__).resolve().parent.parent
 SEARCH_RESULTS_DIR = SKILL_ROOT / "official-docs" / "search-results"
 
 def _resolve_key():
-    """环境变量优先，缺失时读本机专用配置文件 ~/.config/dknowc/api_key（历史 ~/.zshrc 块迁移期兜底）。"""
+    """环境变量优先，缺失时读本机专用配置文件 ~/.config/dknowc/api_key（不读写 shell 配置文件）。"""
     try:
         from api_key import resolve_api_key
         key, _ = resolve_api_key()

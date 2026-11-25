@@ -72,32 +72,47 @@ python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值
 
 ## Step 4 提纲版溯源核验报告（执行过检索时必做）
 
-把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一脚本（`render_trace_html.py`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
+把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.2 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
+
+**运行目录（1.7.0 起）**：报告管线把中间产物与报告写在会话工作区的独立运行目录，**不得写进 skill 安装目录**（脚本会直接拒绝）：
+
+```bash
+RUN="${WORKSPACE}/runs/$(date +%Y%m%d-%H%M%S)-<项目短名>"
+mkdir -p "$RUN"
+```
 
 1. 编制提纲答案文件 `official-docs/search-results/<项目短名>_outline.md`，三部分：
    - **演示元信息**：受众与场合、叙事模式、风格预设、画布、页数；
    - **页面规划表**：页 | 类型 | 标题 | 事实要点（四列，不设单独「依据」列——依据由要点内 `[N]` 角标直接承载，单独罗列属冗余）。**每条事实性要点（政策名、数字、案例、时间点）后标 `[N]` 角标**，N 为素材清单检索编号；结构页/观点页要点写「无」；
    - **口径事项清单**：需用户留意的问题（统计口径差异、外省材料定位、待补检索项），逐条带角标——这是提纲版的核心价值，把「待确认」变成可点击核验的书面记录。
-2. 生成（`--stage outline`，报告标题后缀由渲染器自动附加「溯源核验报告（提纲版）」）：
+2. 生成（两步：统一入口 → 渲染；`--stage outline`，报告标题后缀由配置自动附加「（提纲版）」）：
 
 ```bash
-python3 {skillDir}/scripts/render_trace_html.py official-docs/search-results/NN_语义名.json \
-  --question "<用户原始需求全文>" \
-  --title "<演示标题>" \
+# ① 检索/merge 产物 → 通用 JSON（build_trace_input = 上游统一入口 + 本产品透传）
+python3 {skillDir}/scripts/build_trace_input.py official-docs/search-results/NN_语义名.json \
+  --run "$RUN" --output input_outline.json \
   --answer-file official-docs/search-results/<项目短名>_outline.md \
-  --question "用户原始需求" \
+  --question "<用户原始需求全文>" \
   --stage outline
+
+# ② 渲染（配置固定用本包 config/trace_report.config.json）
+python3 {skillDir}/scripts/render_trace_html.py "$RUN/input_outline.json" \
+  --run "$RUN" \
+  --config "{skillDir}/config/trace_report.config.json" \
+  --title "<演示标题>" \
+  --stage outline \
+  --output "<演示名>_提纲核验报告.html"
 ```
 
-报告首屏为**核验报告单**：依据溯源、引用绑定、时效检查、类型覆盖、提纲自检五项指标 + 建议人工复核项，全部由脚本真实计算（缺链接显示待补、未绑定标红、自检未记录不装通过）；正文为连续文档流，句后引文胶囊点击原地展开溯源卡；接口返回的原文链接**原样给出**（不做连通性检测），接口提供存档快照时作为附加回看入口。**生成前硬校验**：答案正文没有任何 `[N]` 角标时脚本拒绝生成并报错——修正答案文件后重跑，不得绕过。
+报告首屏为**核验报告单**：结构核验（依据溯源 / 引用对应 / 材料新旧，脚本真实计算）+ AI 验收（提纲自检四项：事实有据/素材清单齐/口径一致/无占位残留，缺项点名、明细可展开）+ 建议人工复核项；正文为连续文档流，句后引文胶囊点击原地展开溯源卡；接口返回的原文链接**原样给出**（不做连通性检测），接口提供存档快照时作为附加回看入口。**两轨验收门禁**：任一轨不过渲染器退出 1、不生成 HTML（退出 2 为参数/路径错误）——修正答案文件或补齐 `self_check` 后重跑，不得绕过。
 
-3. **多轮检索**（多个 NN JSON）：**优先用 `scripts/merge_search_results.py` 程序化合并**（`--input` 逐路传入＋`--search-key` 分组名＋`--output`；自动去重合并段落、生成显式 `编号`、官方与外部同材料近似重复时官方整体胜出、联网/外部路自动带「非官方来源」标记）；仅单路检索或工具不可用时才按下述规则手工合并——**推荐顶层结构** `{"检索文章": [...], "self_check": {...}?, "verification_checks": [...]?, "检索记录": [...]?}`（渲染器同时兼容原始接口的 `content.data.检索文章` 嵌套形态，两种都认）。**执行过补搜的必须写 `检索记录`**：每条 `{purpose, query, 通道（主检索/补搜）, new_articles, added_paragraphs}`——`new_articles`/`added_paragraphs` 按**合并前后差值**如实计算（合并前先数一遍文章数与段落总数，合并后再数，差值即增量；不是估的）。渲染器据此在过程回顾条显示「深知检索 N 路 · 补搜 M 次」并在明细行展示「补搜 · 新增 X 篇 · 补充 Y 段」——补搜有没有用一眼可见；不写则按无补搜渲染（历史 JSON 兼容）。把各 JSON 的 `检索文章` 数组按素材清单 `[M]` 编号顺序合并（数组合并顺序即角标顺序，答案文件角标按此顺序书写）、`角标` 字段重排为清单编号，并按素材清单给每条材料加 `类型` 字段（政策依据/数据支撑/参考案例/表述参考，供核验报告单「类型覆盖」指标与来源卡色系使用）；可选在顶层写 `self_check`（提纲自检 5 项如实结果，键可用中文，值支持 `pass`/`通过：说明`/`✓`）与 `verification_checks`（需人工复核事项清单，逐条透传展示）。素材清单编号是角标唯一基准。**合并时同一篇文章只留一条**（按标题+源网址去重；多路召回常带重复片段，重复录入会让报告出现成批同名卡）；渲染器侧也按归一化「标题+来源网址」去重兜底——同一篇文章只出一张卡，若它在清单里占多个编号（同文异号），卡上会并列显示全部编号（如 `[8][13]`），正文引用任一编号都能定位。渲染器兜底：若合并 JSON 未带 `角标` 字段，`render_trace_html.py` 按数组位置 1..N 自动编号，因此**合并顺序必须与素材清单编号顺序一致**。合并时逐条检查原文链接：接口偶有材料不带 `源网址`，**交付前必须先尝试人工补链**（经权威官方入口核实后把真实 URL 填入 `源网址` 或 `policyUrl` 字段）；确实无法补到的（材料下线、无公开 URL）才保留提醒交付，**禁止伪造链接**。
-4. **编制纪律**：提纲中每个数字、政策名、案例必须能通过角标回溯到来源原文；挂不上角标的事实要点删除表述、降为概括表述、或列入口径事项清单标注「待补检索」，不得裸写。**角标只能指向合并 JSON 中真实存在的素材编号**——用户提供的不可核验素材禁止挂角标（幽灵角标会被核验报告单判为「未绑定」红色警示，导致核验不通过），以文字标注「用户提供 · 未经权威核验」并写入口径事项清单即可。
+3. **多轮检索**（多个 NN JSON）：**优先用 `scripts/merge_search_results.py` 程序化合并**（`--input` 逐路传入＋`--search-key` 分组名＋`--output`；自动去重合并段落、生成显式 `编号`、官方与外部同材料近似重复时官方整体胜出、联网/外部路自动带「非官方来源」标记）；仅单路检索或工具不可用时才按下述规则手工合并——**推荐顶层结构** `{"检索文章": [...], "self_check": {...}?, "verification_checks": [...]?, "检索记录": [...]?}`（统一入口同时兼容原始接口的 `content.data.检索文章` 嵌套形态，两种都认）。**执行过补搜的必须写 `检索记录`**：每条 `{purpose, query, 通道（主检索/补搜）, new_articles, added_paragraphs}`——`new_articles`/`added_paragraphs` 按**合并前后差值**如实计算（合并前先数一遍文章数与段落总数，合并后再数，差值即增量；不是估的）。`build_trace_input.py` 会把它归一为 `search_meta.calls` 传给渲染器，过程条明细行展示「新增 X 篇 · 补充 Y 段」——补搜有没有用一眼可见；不写则按无补搜渲染（历史 JSON 兼容）。把各 JSON 的 `检索文章` 数组按素材清单 `[M]` 编号顺序合并（数组合并顺序即角标顺序，答案文件角标按此顺序书写）、`角标` 字段重排为清单编号（材料「类型」字段已退出报告与统计，1.7.0 起不再需要为核验单标注类型）；**必须在顶层写 `self_check`（提纲口径四项：事实有据/素材清单齐/口径一致/无占位残留，每项写结构化对象 `{"verdict":"pass|fail|pending","basis":"…","evidence":["[n] 条款/文号/日期…"]}`，声明"通过"必须带可回查证据——无要素记「证据不足」，与显式 `fail` 一并拦在交付前）**与 `verification_checks`（需人工复核事项清单，逐条透传展示）。素材清单编号是角标唯一基准。**合并时同一篇文章只留一条**（按标题+源网址去重；多路召回常带重复片段，重复录入会让报告出现成批同名卡）；渲染器侧也按归一化「标题+来源网址」去重兜底——同一篇文章只出一张卡，若它在清单里占多个编号（同文异号），卡上会并列显示全部编号（如 `[8][13]`），正文引用任一编号都能定位。渲染器兜底：若合并 JSON 未带 `角标` 字段，渲染器按数组位置 1..N 自动编号，因此**合并顺序必须与素材清单编号顺序一致**。合并时逐条检查原文链接：接口偶有材料不带 `源网址`，**交付前必须先尝试人工补链**（经权威官方入口核实后把真实 URL 填入 `源网址` 或 `policyUrl` 字段）；确实无法补到的（材料下线、无公开 URL）才保留提醒交付，**禁止伪造链接**。
+4. **编制纪律**：提纲中每个数字、政策名、案例必须能通过角标回溯到来源原文；挂不上角标的事实要点删除表述、降为概括表述、或列入口径事项清单标注「待补检索」，不得裸写。**角标要素分挂**：一句话里同时出现文号、发文日期、文件名、条款号时，各要素分别挂到**载有该要素**的材料上（文号挂在文号来源、数据挂在数据来源），不得把全部要素都挂到主题相关的第一篇材料。**角标只能指向合并 JSON 中真实存在的素材编号**——用户提供的不可核验素材禁止挂角标（幽灵角标会被核验报告单判为「未绑定」红色警示，导致核验不通过），以文字标注「用户提供 · 未经权威核验」并写入口径事项清单即可。
 5. **模式差异**：材料模式下，检索覆盖部分正常角标，纯用户材料要点在口径事项清单标注「用户提供 · 未经权威核验」；免检索模式不生成本报告，Step 5 确认门如实说明「提纲未经权威核验」。
 6. **宿主环境交付（WorkBuddy 等）**：报告生成后立即运行交付复制，向用户展示 `delivered` 路径（宿主只展示工作区文件，**不得向用户展示 skill 内部路径**）：
 
 ```bash
-python3 {skillDir}/scripts/deliver_outputs.py official-docs/output/<提纲版报告>.html
+python3 {skillDir}/scripts/deliver_outputs.py "$RUN/<演示名>_提纲核验报告.html"
 ```
 
 按返回 JSON 处理：全部 `copied=true` → 向用户展示 `delivered` 路径；`need_dest=true` → 用 `--dest <宿主工作区目录>` 重跑后再展示。
@@ -126,7 +141,7 @@ projects/<项目名>/            # 项目名用主题短名（拼音或英文）
 └── exports/                  # 最终 .pptx 与两版溯源核验报告
 ```
 
-项目创建后，把 Step 4 生成的提纲版报告从 `official-docs/output/` 复制归档到 `projects/<项目名>/exports/<演示名>_提纲核验报告.html`。
+项目创建后，把 Step 4 生成的提纲版报告从 `$RUN` 复制归档到 `projects/<项目名>/exports/<演示名>_提纲核验报告.html`。
 
 SVG 创作严格遵循 [`references/svg-authoring.md`](../references/svg-authoring.md)（元素契约、排版纪律、图表画法、禁止清单）与已确认风格预设。
 
@@ -166,18 +181,44 @@ uv run --with python-pptx --with XlsxWriter python3 {skillDir}/scripts/svg_to_pp
 
 ## Step 8 成稿版溯源核验报告（执行过检索时必做）
 
-把「最终演示的页面级结论文本」整理为答案文件（含 `[素材ID]` 角标对应关系说明），连同检索 JSON 生成成稿版报告（`--stage final`；自检项改为成稿口径：事实有据/质检通过/无占位残留/图表有来源注/口径一致，可经合并 JSON 顶层 `self_check` 传入）：
+把「最终演示的页面级结论文本」整理为答案文件（含 `[素材ID]` 角标对应关系说明），经统一入口生成成稿版报告（`--stage final`；自检项为**成稿口径五项**：事实有据/质检通过/无占位残留/图表有来源注/口径一致）：
 
 ```bash
-python3 {skillDir}/scripts/render_trace_html.py official-docs/search-results/NN_xxx.json \
-  --question "<用户原始需求全文>" \
-  --title "<演示标题>" \
+# ① 检索/merge 产物 → 通用 JSON（成稿版）
+python3 {skillDir}/scripts/build_trace_input.py official-docs/search-results/NN_xxx.json \
+  --run "$RUN" --output input_final.json \
   --answer-file official-docs/search-results/<项目短名>_answer.txt \
-  --question "用户原始需求" \
+  --question "<用户原始需求全文>" \
   --stage final
+
+# ② 渲染
+python3 {skillDir}/scripts/render_trace_html.py "$RUN/input_final.json" \
+  --run "$RUN" \
+  --config "{skillDir}/config/trace_report.config.json" \
+  --title "<演示标题>" \
+  --stage final \
+  --output "<演示名>_成稿核验报告.html"
 ```
 
-输出 HTML 复制到 `projects/<项目名>/exports/<演示名>_成稿核验报告.html`。规则见 [`references/material_usage.md`](../references/material_usage.md)。
+**两轨验收（不合格不出报告）**：渲染器先跑结构轨（依据溯源/引用绑定）与 AI 轨（`self_check`），**任一轨不过直接退出 1、不生成 HTML**——未通过就解决问题（修角标、补证据、修口径）后重渲，不得绕过或降级输出。`self_check` 写合并 JSON 顶层（或单独 JSON 经 `--self-check-file` 传入），**每项必须是结构化对象**：
+
+```json
+"self_check": {
+  "事实有据": {"verdict": "pass", "basis": "关键结论逐条核对角标摘录支撑",
+               "evidence": ["[1] 杭人常〔2024〕3号第二条", "[2] 2025-07-15 同比 5.3%"]},
+  "质检通过": {"verdict": "pass", "basis": "质检退出码 0 且 errors=0",
+               "evidence": ["质检报告 <日期> errors=0"]},
+  "无占位残留": {"verdict": "pass", "basis": "全文无占位符", "evidence": ["成稿检查记录 <日期> final"]},
+  "图表有来源注": {"verdict": "pass", "basis": "每个图表均标注来源角标", "evidence": ["[2] 图表来源注已核"]},
+  "口径一致": {"verdict": "pass", "basis": "统计口径前后一致", "evidence": ["[2] 初步核算数口径"]}
+}
+```
+
+- **声明"通过"必须带可回查证据**（材料编号 `[n]`/条款号/文号/日期/标准号任一），无要素记"证据不足"、按结构违约拦截；`"fail"` 否决整体；`"pending"` 只作待人工复核（不阻断）。旧的 `"通过：说明"` 字符串仍兼容，但无要素时同样记证据不足。
+- **五项如实写全**：`self_check` 未写入时核验单显示「未记录」不阻断，但交付干净原则要求交付物不得处于未记录状态——有未闭环项先补齐再写自检，不得带着未通过交付。
+- **角标要素分挂**：一句话里的文号、发文日期、文件名、条款号必须分别挂到**载有该要素**的材料上，不得全挂到主题相关材料——AI 轨「事实有据」的抽查必须覆盖文号/日期要素。
+
+输出 HTML 归档到 `projects/<项目名>/exports/<演示名>_成稿核验报告.html`（`$RUN` 生成后复制归档）。规则见 [`references/material_usage.md`](../references/material_usage.md)。
 
 ## Step 9 交付（三件套）
 
@@ -187,8 +228,8 @@ python3 {skillDir}/scripts/render_trace_html.py official-docs/search-results/NN_
   - `<演示名>_提纲核验报告.html`（提纲阶段事前核验）；
   - `<演示名>_成稿核验报告.html`（交付阶段事后溯源）。
 - **交付清单只含上面这三件**（`projects/<项目名>/exports/` 下；P01 预览页按需可选）：
-  - **每个产物只交付一份**——不得把 `official-docs/output/` 的中转报告与 `exports/` 归档件同时交付（否则用户无法判断该看哪一份）；
-  - **所有中间产物一律不交付**：检索 JSON、提纲/成稿答案文件、内容包、SVG 源文件、质检报告、`official-docs/output/` 中转件（统一口径：交付物只有最终产物）；
+  - **每个产物只交付一份**——不得把 `$RUN` 内的运行时报告与 `exports/` 归档件同时交付（否则用户无法判断该看哪一份）；
+  - **所有中间产物一律不交付**：检索 JSON、提纲/成稿答案文件、内容包、SVG 源文件、质检报告、`$RUN/` 内的 input JSON 与临时报告（统一口径：交付物只有最终产物）；
   - 交付清单**逐个显式列出文件绝对路径**传给 `deliver_outputs.py`，不用通配符、不整目录交付；交付后核对工作区里就是这几件、无多余同名文件。
 - **宿主环境交付（WorkBuddy 等）：交付前一律运行交付复制**（宿主只展示工作区文件，**不得向用户展示 skill 内部路径**）：
 
@@ -207,5 +248,5 @@ python3 {skillDir}/scripts/deliver_outputs.py \
 3. **`dest_source` 非该前缀（或返回 `need_dest=true`）时**，用 `--dest <本次任务工作区目录>` 重跑，不得声称已交付。
 
   按返回 JSON 处理：全部 `copied=true` → 向用户展示 `delivered` 路径；`need_dest=true` → 用 `--dest <宿主工作区目录>` 重跑后再交付。非宿主环境（本地直用）同样运行无害——探测不到宿主时如实用 `need_dest` 提示，直接展示 skill 内路径即可。
-- 不发送 SVG 源文件、内容包草稿、质检报告、`official-docs/output/` 中转报告等中间产物，除非用户明确要看。
+- 不发送 SVG 源文件、内容包草稿、质检报告、`$RUN/` 内的临时报告与 input JSON 等中间产物，除非用户明确要看。
 - 询问是否需要调整（改文字/换风格/调页序）：调整走内容包 → SVG → 重导出的闭环，不直接改 .pptx。
