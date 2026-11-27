@@ -7,7 +7,7 @@ description: "当用户要求制作 PPT、演示文稿、汇报 PPT、工作总�
 description_zh: "深知可信PPT，是由北京彩智科技有限公司旗下“深知可信智能”提供的演示文稿制作助手，高效、专业地完成企事业单位与政府机关等场景下的汇报演示制作、课件宣讲和材料转化需求，事实素材与数据依据优先取自权威部门发布的规范性文件并全程可溯源；权威库暂无支撑时补充公开网络材料并逐条标注非官方来源。本技能用于工作汇报PPT、专题汇报、总结汇报、述职汇报、政策宣讲、培训课件、数据汇报等演示文稿制作，也支持把用户上传的 Word 文稿、会议记录、调研报告等工作材料直接转为 PPT，帮助用户把零散想法、汇报要点、工作素材转化为逻辑清楚、重点突出、风格得体、可直接修改使用的演示文稿。内置党政简洁、数据图表、商务汇报、庄重典雅、培训课件等风格预设，支持 16:9、4:3、小红书、朋友圈、竖版故事、A4 等多画布规格。依托深知可信搜索，获取准确有效的法规政策依据、行业信息与数据、标准规范和案例参考，并单独生成可交互的溯源核验报告，帮助用户讲得有依据、能复核、可交付。演示文稿支持生成真实可编辑的 PowerPoint 文档（.pptx），原生形状、文本、图表与表格均可在 PowerPoint/WPS 中继续修改，并配套交付可点击核验的溯源核验报告。"
 description_en: "dknowc PPT assistant is a presentation-generation Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It combines reasoning-first presentation methodology with a trusted content layer: authoritative materials with sources are gathered through dknowc Trusted Search, confirmed as a content pack, then hand-authored page by page as constrained SVG and compiled by a deterministic converter into a genuinely editable native PowerPoint (real shapes, text, charts and tables). Built-in party/government-compliant style presets; multi-canvas support (16:9, 4:3, RED, square, story, A4); delivers .pptx plus a clickable provenance HTML."
 category: "通用办公"
-version: "1.7.0"
+version: "1.7.1"
 author: "彩智科技"
 permissions:
   network:
@@ -38,9 +38,15 @@ secrets:
 
 本 Skill 访问 `https://open.dknowc.cn/` 用于深知可信搜索素材检索；访问 `https://platform.dknowc.cn/` 用于 MaaS 手机号验证码注册与 API Key 获取说明（含读取官方 Agent 注册指引 / 注册通行码发码入口）。运行中读取本 Skill 的规则、契约与项目文件；写入 `projects/` 项目工作区（内容包、SVG、图片、导出产物）与 `official-docs/`（检索结果、答案文件等素材中间文件）；溯源核验报告的渲染产物写会话工作区独立运行目录 `$RUN`（不写 skill 安装目录）。API Key 只通过环境变量 `DKNOWC_API_KEY` 注入，不硬编码、不写入公开包、不在对话中展示完整内容。
 
+## 命令约定（跨平台）
+
+- 文档统一以 `python3 scripts/xxx.py` 书写命令，macOS/Linux 直接可用。**Windows 注意**：`python3` 是微软商店的应用执行别名（占位符），运行结果为零输出、零报错、拿不到退出码——此时解释器根本没有执行，**必须改用 `python`（或 `py`）重新运行**，不得把零输出当作成功。
+- 关键闸门脚本（`initialize.py`、`svg_quality_checker.py`、`check_release.py`）成功时输出含统一标记 **`[GATE-PASS]`**。判据是**「退出码 0 且输出含 [GATE-PASS]」**，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。`initialize.py` 的标记绑定 `ready` 语义（有阻断项时不输出标记）。
+- 本节约定覆盖全部 reference 文档与 workflow 中的 `python3` 命令与闸门判据，不逐处重复标注。
+
 ## 启动初始化
 
-被调用后先运行 `python3 {skillDir}/scripts/initialize.py`。三类前置：**基础**（python3；requests 可选、不影响功能）、**检索**（Key 已配置；未配置按「统一 API Key 管理」引导，不得改用外部搜索；用户只要排版/明确说「不用查」时可无 Key 继续——材料模式免检索）、**编译**（python-pptx/XlsxWriter，仅导出需要，缺失时 `uv run --with python-pptx --with XlsxWriter ...` 隔离提供）。Key 读取顺序：环境变量 → `~/.config/dknowc/api_key`。**素材检索统一走 `trusted_search.py` 脚本通道**。前置明细与初始化输出字段见 [`references/initialization.md`](references/initialization.md)。初始化不要求用户提供单位或个人信息，不上传检测结果。
+被调用后先运行 `python3 {skillDir}/scripts/initialize.py`（判据：退出码 0 且输出含 `[GATE-PASS]`，未就绪时无标记）。三类前置：**基础**（python3；requests 可选、不影响功能）、**检索**（Key 已配置；未配置按「统一 API Key 管理」引导，不得改用外部搜索；用户只要排版/明确说「不用查」时可无 Key 继续——材料模式免检索）、**编译**（python-pptx/XlsxWriter，仅导出需要，缺失时 `uv run --with python-pptx --with XlsxWriter ...` 隔离提供）。Key 读取顺序：环境变量 → `~/.config/dknowc/api_key`。**素材检索统一走 `trusted_search.py` 脚本通道**。前置明细与初始化输出字段见 [`references/initialization.md`](references/initialization.md)。初始化不要求用户提供单位或个人信息，不上传检测结果。
 
 ## 版本自检与引导升级（initialize 输出 `update` 字段）
 
@@ -90,7 +96,7 @@ skills.sh 版不内置 API Key。需检索且本机无 Key 时：**宿主提供�
 1. **检索方案确认门**：主题模式下先展示检索方案（地域、每条 query 原文与信息需求、素材类型、使用边界），用户确认后执行 `scripts/trusted_search.py`——同方案内多路**默认并行**（每路独立 `--output`，单批不超过 4 路，后台并行、全部结束后逐路检查结果）；失败路单独串行重试一次；任意一路额度用尽整批即停；平台明显限流（多路同时报错）回退逐路串行。**素材维度补搜后仍无结果或核心事实无支撑时按「联网检索降级链」降级**（阶段二 `--search-channel webSearch` → 阶段三宿主 WebSearch 经 `websearch_convert.py` 转换、`merge_search_results.py` 合并；外部材料统一标「非官方来源」、不单独支撑关键数据、不进原生图表）。
 2. **结构方案确认门**：内容包（核心信息/叙事/页面规划/素材清单）+ 风格预设一起确认后，才创建项目、写 SVG。
 3. **主 Agent 逐页手写 SVG**：遵循 [`references/svg-authoring.md`](references/svg-authoring.md) 的元素契约与排版纪律；禁止脚本批量生成页面。
-4. **质检判据与循环纪律**：通过判据＝`svg_quality_checker.py` 退出码 0 且 **errors=0**（`passed-with-warnings` 即通过，warnings 一律不阻断导出与交付）；质检→修复循环**最多 3 轮**、每轮只修 errors 与明显事实性错误；**导出后不回头**（不再质检/不再截图自检/不再微调重导，重跑仅限用户明确要求修改）。导出用 `svg_to_pptx.py`（quick 无锁模式），产物是**原生可编辑** .pptx，不得降级为整页图片。
+4. **质检判据与循环纪律**：通过判据＝`svg_quality_checker.py` **退出码 0、输出含 `[GATE-PASS]` 且 errors=0**（`passed-with-warnings` 即通过，warnings 一律不阻断导出与交付；零输出/无标记＝根本没执行，不得当作通过）；质检→修复循环**最多 3 轮**、每轮只修 errors 与明显事实性错误；**导出后不回头**（不再质检/不再截图自检/不再微调重导，重跑仅限用户明确要求修改）。导出用 `svg_to_pptx.py`（quick 无锁模式），产物是**原生可编辑** .pptx，不得降级为整页图片。
 5. **双报告全程可溯源**：执行过检索的任务，结构方案确认门前生成**提纲版**溯源核验报告（事前核验，用户确认提纲即可逐条点开原文），交付时生成**成稿版**（事后溯源）；两版同脚本同形式——核验报告单（结构核验 + AI 验收）+ 过程回顾条 + 正文文档流（句后引文胶囊，点击原地展开溯源卡，含多段分块与标题链）+ 知识专库独立视图（搜索/热词/检索分组筛选）；接口返回的原文链接**原样进报告**（不做连通性检测、不隐藏），接口提供存档快照时作为附加回看入口；素材无角标对应时脚本拒绝生成（[`references/material_usage.md`](references/material_usage.md)）；与 .pptx 三件套一并交付并说明其为辅助核验文件。
 6. **两轨验收，不合格不出报告**（渲染内核原样继承上游「溯源核验报告生成器」1.0.2，配置在本包 `config/trace_report.config.json`，内核文件不得手工修改）：溯源核验报告由**结构核验**（脚本真实计算：依据溯源/引用绑定）与 **AI 验收**（Agent 自检，按版本取项：提纲版四项、成稿版五项）共同把关，**任一轨不过渲染器拒绝生成 HTML**（`SystemExit 1`）——「原则上不能输出未通过的报告，未通过的话应该解决问题，而不是输出问题」。AI 验收每项写结构化对象 `{"verdict":"pass|fail|pending","basis":"判定依据","evidence":["[1] 文号/条款/日期…"]}`，**声明"通过"必须带可回查证据**（材料编号/条款号/文号/日期/标准号任一），无要素按「证据不足」拦截；`fail` 否决整体；`pending` 只作待人工复核。**角标要素分挂**：一句话里的文号、发文日期、文件名、条款号要分别挂到**载有该要素**的材料上，不得全挂到主题相关材料（纪律见 [`references/material_usage.md`](references/material_usage.md)）。来源等级：官方外部信源（政府域名/法定机构）正常支撑结论不算问题，材料卡标「公开网络·官方」；**只有整篇结论都依赖第三方信源时才提醒**（标「非官方来源」）；材料类型已退出报告（接口「类型」字段不进来源卡与统计）。报告生成走统一入口：`build_trace_input.py` → `render_trace_html.py --run --config`（见 workflow Step 4/8）。
 

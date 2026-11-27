@@ -14,11 +14,17 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 Title:
 
-v1.7.0 - GitHub public release
+v1.7.1 - GitHub public release
 
 Body:
 
 This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.7.1):
+
+- v1.7.1 adds a cross-platform command convention: on Windows `python3` may resolve to the Microsoft Store placeholder (zero output, zero error, no exit code), so every command example is written for `python3` and documents the `python` / `py` fallback.
+- Every gate script now prints a unified `[GATE-PASS]` marker on success (`initialize.py`, bound to the `ready` state; the SVG quality checker on zero errors; the release checker). The gate criterion is *exit code 0 AND the `[GATE-PASS]` marker present* — zero output, an error, or a missing marker must never be treated as success.
+- Gate wording is aligned across SKILL.md, the workflow, and the initialization reference, and a contract test keeps the markers from regressing.
 
 Highlights (v1.7.0):
 

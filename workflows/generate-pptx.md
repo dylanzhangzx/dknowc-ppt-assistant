@@ -170,7 +170,7 @@ uv run --with python-pptx --with XlsxWriter python3 {skillDir}/scripts/svg_to_pp
 
 **质检判据与循环纪律（硬规则）**：
 
-1. **通过判据＝退出码 0 且 `errors=0`**。报告状态 `passed-with-warnings` **就是通过**——warnings（样式偏好类提示）**一律不阻断**导出与交付，不得以「还有 warnings」「截图看着不够好」为由继续修改。
+1. **通过判据＝退出码 0、输出含 `[GATE-PASS]` 且 `errors=0`**（零输出/无标记＝根本没执行，Windows 下 `python3` 空壳常见，改用 `python`/`py` 重跑，见 SKILL.md「命令约定（跨平台）」）。报告状态 `passed-with-warnings` **就是通过**——warnings（样式偏好类提示）**一律不阻断**导出与交付，不得以「还有 warnings」「截图看着不够好」为由继续修改。
 2. **质检→修复→再质检循环最多 3 轮**；每轮只修 `errors` 与**明显事实性错误**（错别字、数字错、张冠李戴）。3 轮后仍有 errors 才停下向用户说明阻塞项。样式偏好类 warning 一律不修，交付时如用户问起再按报告如实说明。
 3. **导出后不回头**：final 质检通过并导出 `.pptx` 后，直接进入成稿报告与交付（后续步骤），**禁止**再跑质检、再看页面截图、再微调文字重导——截图视觉自检只在 P01 确认门使用。重跑仅限**用户明确提出修改**时（走内容包→SVG→重新质检导出的闭环）。
 4. 导出产物使用固定目标文件名（如 `<演示名>.pptx`）：导出命令必须带 `-o "projects/<项目名>/exports/<演示名>.pptx"`；不带 `-o` 时脚本按「项目名_时间戳」命名、交付路径与清单不符。导出脚本自动备份 `svg_output`，无需手动留多版本。
@@ -206,7 +206,7 @@ python3 {skillDir}/scripts/render_trace_html.py "$RUN/input_final.json" \
 "self_check": {
   "事实有据": {"verdict": "pass", "basis": "关键结论逐条核对角标摘录支撑",
                "evidence": ["[1] 杭人常〔2024〕3号第二条", "[2] 2025-07-15 同比 5.3%"]},
-  "质检通过": {"verdict": "pass", "basis": "质检退出码 0 且 errors=0",
+  "质检通过": {"verdict": "pass", "basis": "质检退出码 0 且 errors=0（输出含 [GATE-PASS]）",
                "evidence": ["质检报告 <日期> errors=0"]},
   "无占位残留": {"verdict": "pass", "basis": "全文无占位符", "evidence": ["成稿检查记录 <日期> final"]},
   "图表有来源注": {"verdict": "pass", "basis": "每个图表均标注来源角标", "evidence": ["[2] 图表来源注已核"]},

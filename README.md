@@ -52,7 +52,7 @@ dknowc-ppt-assistant/
 
 ## 版本说明
 
-当前skills.sh Public 版为 `1.7.0`（2026-11-25）：**渲染内核继承上游定稿版（1.0.2）**——两轨验收门禁（结构核验 ∧ AI 验收，任一不过不出报告）、自检项结构化证据（裸「通过」被拦截）、官方外部来源分级；报告管线改为 `build_trace_input.py → render_trace_html.py --run --config` 两步（报告写会话工作区，再归档 exports）；注册默认「通行码」一次发码（领题/legacy 路径保留，失效回落）。
+当前skills.sh Public 版为 `1.7.1`（2026-11-27）：**跨平台命令约定与闸门标记（2026-11-27）**——①SKILL.md 新增「命令约定（跨平台）」节：Windows 下 `python3` 是微软商店占位符（零输出、零报错、拿不到退出码），改用 `python`（或 `py`）；闸门判据＝「退出码 0 且输出含 `[GATE-PASS]`」，零输出/无标记不得当作通过；②`initialize.py`（标记绑定 `ready`）、`svg_quality_checker.py`（errors=0 出口）、`check_release.py`（通过出口）成功时输出 `[GATE-PASS]`，失败路径保持退出码 1；③质检/初始化判据措辞同步，新增 tests/test_gate_markers.py 锁住契约。
 
 ## 路线图
 

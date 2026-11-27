@@ -415,7 +415,12 @@ def main():
     result["environment_state_path"] = "config/environment_state.json"
     # 版本自检（引导式升级）：失败静默，不影响 ready
     result["update"] = check_update()
+    # 跨平台闸门标记：判据 = 退出码 0 且输出含 [GATE-PASS]（见 SKILL.md「命令约定（跨平台）」）。
+    # 标记绑定 ready 语义；不 ready（有阻断项）时不输出标记，零输出≠通过。
+    result["gate_pass"] = bool(result.get("ready"))
     print(json.dumps(result, ensure_ascii=False, indent=2))
+    if result["gate_pass"]:
+        print("[GATE-PASS] initialize: 环境就绪")
 
 
 if __name__ == "__main__":

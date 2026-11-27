@@ -10,6 +10,8 @@
 python3 {skillDir}/scripts/initialize.py
 ```
 
+**判据**：退出码 0 且输出含 `[GATE-PASS]`；零输出/无标记即未就绪或命令根本没执行（Windows 下 `python3` 为商店占位符，改用 `python`/`py` 重跑，见 SKILL.md「命令约定（跨平台）」）。
+
 - **基础前置**（缺失暂停全部能力）：`python3`、`requests`。
 - **检索前置**（需要素材检索的任务要求）：`api_key_configured=true`、`search_ready=true`。未配置时按「统一 API Key 管理」引导，不得改用外部搜索。用户只要 PPT 排版、明确说「不用查，就用我给的材料」时，无 Key 也可继续（材料模式免检索）。
 - **编译前置**（仅 Step 7 导出需要）：`python_pptx=true`、`xlsxwriter=true`；缺失不阻断检索与 SVG 创作，导出时用隔离环境提供依赖：

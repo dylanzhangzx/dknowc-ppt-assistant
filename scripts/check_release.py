@@ -8,6 +8,7 @@ LICENSE*.txt、NOTICE.md）与编译器数据文件；projects/ 与 official-doc
 """
 
 import re
+import sys
 from pathlib import Path
 
 
@@ -187,10 +188,12 @@ def main():
                         f"（如为注册通行码，请先在 REGISTRATION_KEY_ALLOWED 登记）")
 
     if findings:
-        print("发布检查失败：发现不应进入 SkillHub 公开包的内容")
-        print("\n".join(findings))
+        # 失败路径：明细与原因写 stderr，退出码 1（跨平台判据见 SKILL.md「命令约定（跨平台）」）
+        print("发布检查失败：发现不应进入 SkillHub 公开包的内容", file=sys.stderr)
+        print("\n".join(findings), file=sys.stderr)
         raise SystemExit(1)
-    print("发布检查通过：未发现真实配置、API Key 或本地生成物")
+    # 跨平台闸门标记：判据 = 退出码 0 且输出含 [GATE-PASS]（零输出≠通过）
+    print("[GATE-PASS] check_release: 发布检查通过，未发现真实配置、API Key 或本地生成物")
 
 
 if __name__ == "__main__":
