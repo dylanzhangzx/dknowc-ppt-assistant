@@ -14,7 +14,25 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable, Optional
 
-SKILL_ROOT = Path(__file__).resolve().parent.parent
+def _find_skill_root(start: Path) -> Path:
+    """1.0.4：安装根判定＝从脚本所在目录**向上找最近的含 SKILL.md 的目录**。
+
+    - 普通单 skill（`<skill>/scripts/`）→ `<skill>`；
+    - 组合包（`<pkg>/common/trace-report/scripts/`）→ `<pkg>`（包根，保护范围不再缩到 `common/`）；
+    - 多 skill 宿主（Agent 包 `skills/<子技能>/scripts/`）→ **最近的子技能根**（各子技能各有 SKILL.md）。
+    找不到 SKILL.md 时回落 1.0.3 口径（脚本目录的上一级，即 <skill>/），保证行为可预期。
+    """
+    cur = start
+    for _ in range(8):
+        if (cur / "SKILL.md").is_file():
+            return cur
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    return start.parent
+
+
+SKILL_ROOT = _find_skill_root(Path(__file__).resolve().parent)
 
 
 class RunPathError(ValueError):

@@ -14,11 +14,19 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 Title:
 
-v1.7.1 - GitHub public release
+v1.7.2 - GitHub public release
 
 Body:
 
 This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.7.2):
+
+- v1.7.2 upgrades the bundled rendering kernel in one jump from 1.0.2 to 1.0.5, three generations at once. Five kernel scripts are replaced byte-for-byte from the upstream release (no local forks); three of them actually changed, while `build_report_input.py` and `trust_digest.py` are byte-identical to 1.0.2.
+- Two long-standing defects are fixed: `agent_track.required_labels` can now be declared **per stage** (`{outline: [...], final: [...]}`, values must be the human-readable label names, not internal keys), and `agent_track.require_complete` is finally propagated, so setting it to `false` actually takes effect. The outline stage now requires four self-check items and the final stage five, from a single config.
+- A machine-readable contract is exposed: `render_trace_html.py --contract [--config …]` prints the kernel version, the frozen exit-code table (0, 2, 10–15, with `1` kept as a legacy code), supported stages and whether they participate in verification, the expected `required_labels` shape, and the SHA-256 of the five kernel scripts.
+- Kernel-side regional defaults are removed: `official_host_allow` now defaults to an empty list, `official_org_allow` is new, and the header line that exposed internal policy rules (“effective policy / allow-list mode”) is gone from the report. Government domains (`*.gov`, `*.gov.cn`, `*.gov.hk`, `*.gov.mo`) are still detected automatically.
+- Note: the verification panel now shows the AI-acceptance count over the configured total (for example `4/6` for the outline stage and `5/6` for the final stage), because the denominator is the full configured label set while each stage only requires a subset.
 
 Highlights (v1.7.1):
 
