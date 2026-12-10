@@ -14,6 +14,12 @@ Public 版统一只从环境变量 DKNOWC_API_KEY 读取 API Key。
 - `pptx_ready` 表示可直接执行 SVG→PPTX 编译导出（python-pptx 可用；XlsxWriter 为可选增强）。
   依赖缺失时可用 `uv run --with python-pptx --with XlsxWriter python3 ...` 隔离提供，
   此时素材检索与 SVG 创作不受影响。
+
+闸门契约（2026-12-10 统一，见《initialize 契约统一样本 v2》D-1a）：
+- 只要脚本正常执行完（能输出 JSON、退出码 0）就打印 `[GATE-PASS] initialize: 执行完成`，
+  **不论 ready/search_ready 真假**（5 线统一文案「执行完成」，不写「环境就绪」）；
+- 标记只证明"脚本跑起来了"，环境是否就绪一律看 JSON 的 `ready` / `search_ready`；
+- `gate_pass` 键保留（消费方兼容），语义＝脚本已成功执行完，恒为 true。
 """
 
 import argparse
@@ -342,6 +348,16 @@ def check_environment():
     if not config_status["api_key_configured"]:
         search_blocking_issues.append("api_key_missing")
 
+    # search_note（契约 1.2 必选键）：检索不可用时的可读原因；检索就绪时为 None。
+    # 与 search_blocking_issues 一一对应，只解释、不新增阻断项。
+    if search_blocking_issues:
+        search_note = (
+            "未检测到可用的深知可信智能 API Key，素材检索当前不可用；"
+            "PPT 仍可用用户自带材料制作（材料模式免检索），只是政策依据与数据无法溯源核验。"
+        )
+    else:
+        search_note = None
+
     # guide_message：需要检索但 Key 未配置时给用户的引导话术（S1 三段式：价值 / 权益+开通方式 / 退路+样例钩子）。
     # Agent 结合当前任务语境转述（完整口径见 references/onboarding_scripts.md）。
     guide_message = None if config_status["api_key_configured"] else (
@@ -377,8 +393,12 @@ def check_environment():
         "api_key_env": API_KEY_ENV,
         "api_key_source": config_status["api_key_source"],
         "api_key_hint": config_status["api_key_hint"],
-        "search_ready": config_status["api_key_configured"] and python3_available,
+        # 契约 1.5：search_ready ⇔ (search_blocking_issues == [] ∧ api_key_configured)。
+        # 不再与 python3_available 相与——python3 缺失已由 blocking_issues/ready 表达，
+        # 混进来会破坏契约不变式（枚举里也没有对应的检索阻断项）。
+        "search_ready": config_status["api_key_configured"] and not search_blocking_issues,
         "search_blocking_issues": search_blocking_issues,
+        "search_note": search_note,
         # PPT 编译依赖缺失不阻断其他环节：可用 uv run --with 隔离提供。
         "pptx_ready": python3_available and python_pptx_available,
         "pptx_blocking_issues": pptx_blocking_issues,
@@ -415,12 +435,13 @@ def main():
     result["environment_state_path"] = "config/environment_state.json"
     # 版本自检（引导式升级）：失败静默，不影响 ready
     result["update"] = check_update()
-    # 跨平台闸门标记：判据 = 退出码 0 且输出含 [GATE-PASS]（见 SKILL.md「命令约定（跨平台）」）。
-    # 标记绑定 ready 语义；不 ready（有阻断项）时不输出标记，零输出≠通过。
-    result["gate_pass"] = bool(result.get("ready"))
+    # 跨平台闸门标记：判据 = 退出码 0 且 (stdout+stderr) 含 [GATE-PASS]（见 SKILL.md「命令约定（跨平台）」）。
+    # 契约 D-1a：成功执行即打标记，不论 ready/search_ready 真假；就绪只看 JSON。
+    # 文案统一为「执行完成」（5 线一致）——不写「环境就绪」，避免把标记误读成就绪凭证。
+    # 参数错误由 argparse 接管（未知参数 → 退出码 2，不打标记、不输出 JSON）。
+    result["gate_pass"] = True
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    if result["gate_pass"]:
-        print("[GATE-PASS] initialize: 环境就绪")
+    print("[GATE-PASS] initialize: 执行完成")
 
 
 if __name__ == "__main__":

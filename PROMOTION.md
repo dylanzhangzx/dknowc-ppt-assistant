@@ -14,11 +14,19 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 Title:
 
-v1.7.2 - GitHub public release
+v1.7.3 - GitHub public release
 
 Body:
 
 This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.7.3):
+
+- v1.7.3 inherits the upstream rendering kernel **1.0.6** (from 1.0.5). Only `render_trace_html.py` changes (208,050 → 211,912 B); the other four kernel scripts are byte-identical to 1.0.5, and all five match the upstream release package byte-for-byte — no local forks.
+- Kernel-side visible changes: paragraph-level match grades (`S / I / P / R`) are now rendered as badges on excerpt cards when the input carries a `匹配等级` field (missing or unrecognised values render nothing — no placeholders, no invented data), and the report header badge now shows the pending count (`verified (N pending)`). Judgement logic, exit codes and configuration contract are **unchanged** (`compat.since` stays `1.0.5`).
+- The `initialize.py` output contract is unified across the product family: the gate marker is now printed on **every successful run** (`[GATE-PASS] initialize: 执行完成`) and no longer bound to the `ready` state — readiness is expressed only by the JSON fields `ready` / `search_ready`; a `search_note` field was added (13 required keys in total); unknown arguments exit with code 2 without printing the marker.
+- The release checker gained an internal-ledger red line: any `DW-xxxx` ticket id in a file that ships in the public package fails the release check (CHANGE_log / tests / official-docs / root README are excluded because they are not shipped).
+- No product behaviour, no config keys and no exit codes change in this release; user-visible differences are limited to the two report elements above and the initialize marker wording.
 
 Highlights (v1.7.2):
 

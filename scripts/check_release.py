@@ -56,6 +56,22 @@ ALLOWED_API_KEY_VALUES = {
 API_KEY_PATTERN = re.compile(r"(?im)^\s*api_key[^\S\r\n]*=[^\S\r\n]*([^\s#;]+)[^\S\r\n]*$")
 SECRET_TOKEN_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")
 
+# 内部台账编号红线（2026-12-10，对齐深知税务助手同项口径）：DW-xxxx 属维护侧内部台账编号，
+# 不得随公开包分发。今天三起同源事故——内核脚本注释编号、CSS 注释随渲染产物一起分发、
+# SKILL.md 遗留编号（公文 3.9.17 因此被驳回）——故固化为发布检查项。
+# 边界写法：**不能用 `\b`**——`\b` 在「数字与带圈号」之间没有边界（④ 在 Python 里属单词字符），
+# 会漏过 `DW-xxxx④` 这类带圈号的编号（公文 3.9.17 被驳回的正是这一处）；
+# 改用「左侧非字母数字 + 右侧非数字」的显式断言，普通形态与带圈号形态都能拦住。
+# 注：注释里不写具体编号字面量，免得本文件自身被这条规则判为违规（本文件不进包，但仍照扫）。
+INTERNAL_LEDGER_PATTERN = re.compile(r"(?<![A-Za-z0-9])DW-\d{4}(?!\d)")
+# 只管会随包分发的文件：CHANGE_log.md（维护侧变更记录，构建器已排除）、tests/ 与
+# official-docs/（不进包的工作区）里的编号是追溯依据，不在此项管辖范围；SKILL.md 必须扫。
+LEDGER_EXEMPT_FILES = {"CHANGE_log.md"}
+LEDGER_EXEMPT_PARTS = {"tests", "official-docs"}
+# 根 README.md 同样不进包（打包器只排除**根目录**的 README，references/ 下的 README 进包、
+# 仍受本项管辖），故对根 README 豁免——不让「不进包的文件」卡发布检查。
+LEDGER_EXEMPT_REL_PATHS = {"README.md"}
+
 # 注册通行码（1.7.0，对齐深知可信搜索 1.8.2）：平台按注册渠道下发的固定发码通行值，
 # 只随请求头发送。发布检查实行登记制——只有这里登记过的通行码可以进包；
 # 未登记的高熵长随机串（含字母+数字、长度 ≥40）一律拦下，防止凭据漏登记就带出包。
@@ -173,6 +189,15 @@ def main():
                 for term in BANNED_TERMS:
                     if term in line:
                         findings.append(f"{rel}:{line_number}: 发现内部人名/内部称呼「{term}」")
+            # 内部台账编号：只查会随包分发的文件（CHANGE_log/tests/official-docs 豁免）
+            if (path.name not in LEDGER_EXEMPT_FILES
+                    and rel.as_posix() not in LEDGER_EXEMPT_REL_PATHS
+                    and not LEDGER_EXEMPT_PARTS.intersection(parts)):
+                ledger_match = INTERNAL_LEDGER_PATTERN.search(line)
+                if ledger_match:
+                    findings.append(
+                        f"{rel}:{line_number}: 内部台账编号 "
+                        f"{ledger_match.group(0)} 不得进入公开包")
             for match in API_KEY_PATTERN.finditer(line):
                 if should_flag_api_key_value(match.group(1)):
                     findings.append(f"{rel}:{line_number}: 发现非占位符 api_key")

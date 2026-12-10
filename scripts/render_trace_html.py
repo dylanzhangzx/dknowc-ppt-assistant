@@ -48,7 +48,7 @@ import trust_digest  # 核验记录指纹（1.0.1，--verify-file 的失效检�
 # 1.0.4 契约出口（G1）：机器可读的版本/码表/阶段/labels 形态/脚本 SHA
 #    —— 纯只读，不改任何渲染或判定行为；`--contract` 输出 JSON 后直接退出。
 # ============================================================
-KERNEL_VERSION = "1.0.5"
+KERNEL_VERSION = "1.0.6"
 CONFIG_SCHEMA_VERSION = "1"
 KERNEL_SCRIPTS = (
     "render_trace_html.py",
@@ -139,6 +139,8 @@ def build_contract() -> Dict[str, Any]:
         "scripts_sha256": _scripts_sha256(),
         "config": _strategy_block(),
         "compat": {
+            # since 指「默认值/码义上一次发生变化」的版本：1.0.6 只有展示增强（等级徽标、pending 文案），
+            # 无默认值/退出码/配置契约变化，故保持 1.0.5。
             "since": "1.0.5",
             "official_source_layers": "① 自动识别 *.gov/.gov.cn/.gov.hk/.gov.mo（无需配置）；② 非 gov 官方域名由产品在 official_host_allow 自配；③ 判定规则不在报告页面展示",
             "defaults_changed": [],
@@ -464,6 +466,49 @@ def clean_paragraph_noise(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", value).strip()
 
 
+# 1.0.6（段落级匹配等级渲染，2026-12 反馈）：接口在 段落[] 上返回该字段，
+# 语义固定为 S 匹配 / I 包含匹配 / P 部分匹配 / R 相关。
+# 只做展示：不参与排序、不参与核验判定（该字段接口侧本身不稳定，只作参考）；
+# 字段缺失或取值无法识别时一律不显示——不占位、不报错、不猜值。
+MATCH_LEVEL_LABELS = {"S": "匹配", "I": "包含匹配", "P": "部分匹配", "R": "相关"}
+_MATCH_LABEL_CODES = {label: code for code, label in MATCH_LEVEL_LABELS.items()}
+
+
+def _match_level_code(value: Any) -> str:
+    """等级取值 → S/I/P/R 之一；无法识别返回空串。
+
+    接口实际形态不止一种（用真机产物核实）：`S`、`部分匹配（P）`、`匹配（S）`、
+    `P 部分匹配`，也见过纯中文标签。按「括号内字母 → 独立字母词 → 纯中文标签」
+    三级识别；都不命中就当作没有等级（不猜、不截断、不把原值当结论）。
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    m = re.search(r"[（(\[]\s*([A-Za-z]{1,4})\s*[）)\]]", raw)
+    if m and m.group(1).upper() in MATCH_LEVEL_LABELS:
+        return m.group(1).upper()
+    for token in re.split(r"[^A-Za-z]+", raw):
+        if token.upper() in MATCH_LEVEL_LABELS:
+            return token.upper()
+    label = re.sub(r"[（(\[][^）)\]]*[）)\]]", "", raw).strip()
+    return _MATCH_LABEL_CODES.get(label, "")
+
+
+def match_level_text(value: Any) -> str:
+    """等级 → 面向用户的短文本（如「S 匹配」）；缺失/未知返回空串。"""
+    code = _match_level_code(value)
+    return f"{code} {MATCH_LEVEL_LABELS[code]}" if code else ""
+
+
+def match_level_chip(value: Any) -> str:
+    """段落级等级徽标 HTML；缺失/未知返回空串（不占位、不报错）。"""
+    code = _match_level_code(value)
+    if not code:
+        return ""
+    text = match_level_text(value)
+    return f'<span class="mlv mlv-{code.lower()}" title="段落匹配等级：{text}">{text}</span>'
+
+
 def paragraph_text(item: Dict[str, Any]) -> str:
     paragraphs = item.get("content") or item.get("段落") or item.get("paragraphs") or item.get("paragraphList")
     if isinstance(paragraphs, list):
@@ -504,12 +549,14 @@ def content_segments(item: Dict[str, Any]) -> List[Dict[str, str]]:
             text = first_str(para.get("text"), para.get("内容"), para.get("content"), para.get("summary"))
             title = first_str(para.get("title"), para.get("标题"), para.get("name"))
             pid = first_str(para.get("id"), para.get("idx"), para.get("index"), para.get("seq"), para.get("编号"))
+            # 1.0.6（段落级匹配等级渲染）：段落级匹配等级，原样带出（渲染层再决定是否展示）
+            level = first_str(para.get("匹配等级"), para.get("match_level"), para.get("matchLevel"))
             if text or title:
-                segments.append({"id": pid, "title": title, "text": text})
+                segments.append({"id": pid, "title": title, "text": text, "level": level})
         else:
             text = first_str(para)
             if text:
-                segments.append({"id": "", "title": "", "text": text})
+                segments.append({"id": "", "title": "", "text": text, "level": ""})
     return segments
 
 
@@ -652,7 +699,8 @@ def source_from_article(item: Dict[str, Any], index: int, segment: Optional[Dict
             levels = levels[1:]
         seg_text = clean_paragraph_noise(seg.get("text"))
         chain_lvls = [source["title"]] + levels
-        segments.append({"chain": chain_lvls, "text": strip_leading_chain(seg_text, chain_lvls)})
+        segments.append({"chain": chain_lvls, "text": strip_leading_chain(seg_text, chain_lvls),
+                         "level": seg.get("level") or ""})
     source["segments"] = segments
     # 首段章节位置（兼容旧单行引用处）
     first_chain = segments[0]["chain"][1:] if segments else []
@@ -1228,11 +1276,19 @@ def compute_verification(answer: str, sources: List[Dict[str, str]], payload: Di
         reasons.extend(verify_state["notes"] or ["域内核验未通过"])
     # 缺原文链接/存档快照属回看通道提醒（软项），只进顶部表述与指标行，不进红色失败原因。
 
+    # 1.0.6（核验徽标补待复核数，2026-12 反馈）：徽标要能直接看到待复核数。pending（待人工复核）是"做了但未最终确认"，
+    # 此前只在核验明细里出现，报告头只见「已核验」，读者会以为全部已定论。
+    _pending_n = int(self_check.get("pending") or 0)
+    _label_parts = []
     if overall_passed and missing_links:
         # 摘录可比对、结论成立，但确有材料无回看通道时，顶部表述要与事实一致
-        overall_label = f"已核验（{len(missing_links)} 条依据无原文或存档快照可回看）" if overall_passed else "核验未通过"
+        _label_parts.append(f"{len(missing_links)} 条依据无原文或存档快照可回看")
+    if overall_passed and _pending_n:
+        _label_parts.append(f"{_pending_n} 项待复核")
+    if overall_passed:
+        overall_label = "已核验" + (f"（{' · '.join(_label_parts)}）" if _label_parts else "")
     else:
-        overall_label = "已核验" if overall_passed else "核验未通过"
+        overall_label = "核验未通过"
 
     return {
         "overall": {
@@ -1573,7 +1629,7 @@ def parse_answer_blocks(answer: str, valid_ids: set, chip_map: Optional[Dict[str
                     body_txt = f'<span class="sc-excerpt rich tbl-holder" data-tbl="{esc(tbl_key)}"></span>'
                 else:
                     body_txt = f'<span class="sc-excerpt">{esc(text)}</span>'
-                inner = f'<i class="jb-no">{esc(cid)}</i>{body_txt}'
+                inner = f'<i class="jb-no">{esc(cid)}</i>{match_level_chip(seg.get("level"))}{body_txt}'
                 item = f'<span class="jb-quote" role="button" tabindex="0">{inner}</span>'
                 quote += render_crumb(seg.get("chain") or []) + item
         elif jb["excerpt"]:
@@ -2115,6 +2171,7 @@ def render_segments(source: Dict[str, Any]) -> str:
         if not text:
             continue
         blocks.append(f'<div class="seg-block">{render_crumb(seg.get("chain") or [])}'
+                      f'{match_level_chip(seg.get("level"))}'
                       f'{render_excerpt_html(text)}</div>')
     return "".join(blocks) if blocks else render_excerpt_html(source.get("excerpt") or "接口返回中未识别到可展示的摘录。")
 
@@ -2670,6 +2727,16 @@ a.jb-quote{text-decoration:none}
   padding:3px 9px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;display:inline-block;max-width:100%;
   overflow-wrap:break-word}
 .crumb i{font-style:normal;color:#94a3b8;margin:0 2px;font-weight:400}
+/* 1.0.6（段落级匹配等级渲染）段落匹配等级徽标：与标题链同行展示；缺失时不渲染任何占位 */
+.mlv{display:inline-flex;align-items:center;font-size:10.5px;font-weight:700;border-radius:6px;
+  padding:0 6px;margin:0 0 6px 6px;white-space:nowrap;vertical-align:middle;border:1px solid #dbe3ec;
+  color:#334155;background:#f1f5f9}
+.seg-block .mlv{margin:0 0 6px}
+.jb-quote .mlv{margin:0 0 0 6px}
+.mlv-s{color:#0b5d3b;background:#e8f6ee;border-color:#b7e2c9}
+.mlv-i{color:#0b4f6c;background:#e6f4fb;border-color:#a9d8ea}
+.mlv-p{color:#92400e;background:#fffbeb;border-color:#fde68a}
+.mlv-r{color:#475569;background:#f1f5f9;border-color:#dbe3ec}
 .seg-block{margin:0 0 10px;padding:12px 14px;background:#f8fafc;border-left:3px solid #dbe3ec;border-radius:0 9px 9px 0}
 .seg-block:last-child{margin-bottom:0}
 .seg-block .crumb{display:block;margin:0 0 8px;padding:0;background:none;border:0;border-radius:0;
