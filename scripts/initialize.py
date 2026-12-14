@@ -234,7 +234,14 @@ def _catalog_entry_is_safe(latest, download_url, download_name) -> bool:
 def _fetch_catalog_entry():
     # 匿名 GET 公开技能目录，按 slug 定位本技能条目；任何网络/解析失败都返回 None（静默降级）。
     try:
-        req = urllib.request.Request(UPDATE_CATALOG_URL, headers={"User-Agent": "dknowc-ppt-assistant-update-check"})
+        _headers = {"User-Agent": "dknowc-ppt-assistant-update-check"}
+        # 统一 MaaS 请求头（#223）：来源声明 + 消息/工具调用 ID；读取失败不阻断版本自检
+        try:
+            from attribution import build_maas_headers
+            _headers.update(build_maas_headers())
+        except Exception:
+            pass
+        req = urllib.request.Request(UPDATE_CATALOG_URL, headers=_headers)
         with urllib.request.urlopen(req, timeout=UPDATE_TIMEOUT_SECONDS) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
         for entry in (payload or {}).get("data") or []:

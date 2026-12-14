@@ -14,11 +14,17 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 Title:
 
-v1.7.3 - GitHub public release
+v1.7.5 - GitHub public release
 
 Body:
 
 This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.7.5):
+
+- **Region-aware search**: local-affairs questions (housing fund, social security, subsidies, school placement, license plates, local tax incentives…) now get a three-way rule — place name present → auto-fill `--service-area` and label the local standard; local-affairs topic without a place name → ask once before searching; non-local question → never ask. Place names, national tokens (`全国`/`中国`/`nationwide`…), administrative codes (`110000`) and short forms (`北京` → `北京市`) are all normalized through one shared vocabulary.
+- **Capability restored** (no longer trimmed for size): template registration (`scripts/register_template.py`) and the fixed-script library (`references/onboarding_scripts.md`, `references/search_intro.md`) ship in every channel again.
+- Rendering kernel stays **1.0.6** (byte-identical to upstream, no local forks); user-prompt attribution (`X-MaaS-Message-Id` / `X-MaaS-Tool-Call-Id`) unchanged and still non-blocking.
 
 Highlights (v1.7.3):
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# 构建/发布检查工具，不随包分发（打包器已排除；仅用于本地发布前自检）。
 """深知可信PPT发布前检查。
 
 阻止 API Key、真实配置和本地生成物进入 SkillHub 公开包。
@@ -7,6 +8,7 @@ LICENSE*.txt、NOTICE.md）与编译器数据文件；projects/ 与 official-doc
 工作区内只允许 .gitkeep 占位。
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -47,6 +49,14 @@ BANNED_TERMS: tuple = (
     "张子玄", "徐总", "Dylan",
 )
 SELF_FILE_NAME = "check_release.py"
+# 文件引用完整性红线（审核规则库 §4-C10，阻断级；2026-12-10 WorkBuddy 1.7.3 驳回根因）：
+# 包里 .md 的 markdown 链接若指向包内不存在的文件，平台判「资产包缺少必需资源 / 内置文件缺失」。
+# 本次事故：WB 精简裁掉 references/onboarding_scripts.md 与 search_intro.md，
+# 但 references/initialization.md 仍有 4 处链接指向它们 → 驳回。此检查把该形态固化为发布检查项。
+# 编号规则：提交方闸门的规则编号一律与审核规则库对齐（C10 已是本项正式编号；
+# 今后新增检查项从 **C11 / C12 …** 顺延，不得自拟编号）。
+MD_LINK_PATTERN = re.compile(r"\]\(([^)\s]+)\)")
+MD_LINK_SKIP_PREFIXES = ("http://", "https://", "mailto:", "/", "#")
 ALLOWED_API_KEY_VALUES = {
     "",
     "your_api_key_here",
@@ -55,6 +65,94 @@ ALLOWED_API_KEY_VALUES = {
 }
 API_KEY_PATTERN = re.compile(r"(?im)^\s*api_key[^\S\r\n]*=[^\S\r\n]*([^\s#;]+)[^\S\r\n]*$")
 SECRET_TOKEN_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")
+
+# SKILL.md frontmatter 结构红线（审核规则库 v1.7 §4-C6，阻断级；2026-12-10 事故教训）：
+# 渠道包做 delta 时把一句「当前内核：1.0.6」插进了 frontmatter 第 2 行，本地 check_release、
+# 母版批、渠道批三道都放过，最终由平台报 `failed to parse SKILL.md YAML frontmatter`。
+# 故固化为发布检查项：真 YAML 解析 + 必填字段可读 + 第 2 行必须是 `key: value` 字段。
+FRONTMATTER_REQUIRED_FIELDS = ("name", "description", "version")
+FRONTMATTER_KEY_LINE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*\s*:")
+FRONTMATTER_VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
+
+
+def _parse_frontmatter(text: str, line_offset: int = 0):
+    """解析 frontmatter：优先 PyYAML（真解析），无 PyYAML 时用严格纯标准库兜底。
+
+    返回 (data, error)。errno None 表示解析成功且 data 是映射。
+    """
+    try:
+        import yaml  # 可选依赖：装了就做真 YAML 解析
+    except ImportError:
+        yaml = None
+    if yaml is not None:
+        try:
+            data = yaml.safe_load(text)
+        except Exception as exc:
+            return None, f"YAML 解析失败（{type(exc).__name__}）"
+        if not isinstance(data, dict):
+            return None, "frontmatter 不是 YAML 映射（解析结果不是对象）"
+        return data, None
+    data = {}
+    current_key = None
+    for line_number, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if raw[:1] in (" ", "\t"):
+            if current_key is None:
+                return None, f"第 {line_number + line_offset} 行缩进内容不属于任何字段"
+            continue
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_.-]*)\s*:(.*)$", raw)
+        if match is None:
+            return None, f"第 {line_number + line_offset} 行不是合法的 `key: value` 顶层字段（疑似插入正文/说明段）"
+        key, value = match.group(1), match.group(2).strip()
+        current_key = key
+        if not value:
+            data[key] = {}
+            continue
+        if value[0] in "\"'":
+            if len(value) < 2 or value[-1] != value[0]:
+                return None, f"第 {line_number + line_offset} 行引号未闭合"
+            data[key] = value[1:-1]
+        else:
+            data[key] = value
+    return data, None
+
+
+def check_skill_frontmatter(skill_md: Path, rel: Path) -> list:
+    """校验 SKILL.md 的 YAML frontmatter 结构（§4-C6 阻断项）。返回问题清单。"""
+    findings = []
+    try:
+        lines = skill_md.read_text(encoding="utf-8").splitlines()
+    except (UnicodeDecodeError, OSError) as exc:
+        return [f"{rel}: SKILL.md 无法按 UTF-8 读取（{type(exc).__name__}）"]
+    if not lines or lines[0].strip() != "---":
+        return [f"{rel}:1: SKILL.md 第 1 行必须是 frontmatter 起始 `---`"]
+    try:
+        close_index = lines.index("---", 1)
+    except ValueError:
+        return [f"{rel}: SKILL.md frontmatter 未闭合（缺第二道 `---`，平台会解析失败）"]
+    second_line = lines[1].strip() if len(lines) > 1 else ""
+    if not FRONTMATTER_KEY_LINE.match(second_line):
+        findings.append(
+            f"{rel}:2: frontmatter 第 2 行必须是 `key: value` 字段，实际是 {second_line[:60]!r}"
+            "（把说明段/正文插进 frontmatter 会让平台 YAML 解析失败）")
+    data, error = _parse_frontmatter("\n".join(lines[1:close_index]), line_offset=1)
+    if error is not None:
+        return findings + [f"{rel}: SKILL.md frontmatter {error}"]
+    for field in FRONTMATTER_REQUIRED_FIELDS:
+        value = data.get(field)
+        if field == "version" and not value:
+            metadata = data.get("metadata")
+            if isinstance(metadata, dict):
+                value = metadata.get("version")
+        if not isinstance(value, str) or not value.strip():
+            findings.append(f"{rel}: frontmatter 必填字段 `{field}` 缺失或不可读")
+    version = data.get("version")
+    if isinstance(version, str) and version.strip() and not FRONTMATTER_VERSION_RE.match(version.strip()):
+        findings.append(
+            f"{rel}: frontmatter `version` 不是可读的版本号：{version.strip()[:40]!r}")
+    return findings
+
 
 # 内部台账编号红线（2026-12-10，对齐深知税务助手同项口径）：DW-xxxx 属维护侧内部台账编号，
 # 不得随公开包分发。今天三起同源事故——内核脚本注释编号、CSS 注释随渲染产物一起分发、
@@ -134,6 +232,33 @@ def _looks_like_secret_token(token: str, line: str = "", start: int = 0) -> bool
     return bool(re.search(r"[A-Za-z]", token)) and bool(re.search(r"[0-9]", token))
 
 
+def check_md_references(root: Path) -> list:
+    """扫描全树 .md 的 markdown 链接，指向包内不存在文件即报（平台判「内置文件缺失」）。"""
+    existing = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    findings = []
+    for md in sorted(root.rglob("*.md")):
+        if any(part in SKIP_PARTS for part in md.relative_to(root).parts):
+            continue
+        base = md.parent.relative_to(root)
+        try:
+            text = md.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for match in MD_LINK_PATTERN.finditer(line):
+                target = match.group(1).split("#")[0].strip()
+                if not target or target.startswith(MD_LINK_SKIP_PREFIXES):
+                    continue
+                resolved = os.path.normpath((base / target).as_posix())
+                if resolved.startswith(".."):
+                    continue
+                if resolved not in existing:
+                    findings.append(
+                        f"{md.relative_to(root).as_posix()}:{lineno}: 悬空引用 {match.group(1)}"
+                        "（目标不在包内，平台会判「资产包缺少必需资源」）")
+    return findings
+
+
 def should_flag_api_key_value(value):
     clean = value.strip().strip('"').strip("'")
     if clean in ALLOWED_API_KEY_VALUES:
@@ -175,6 +300,8 @@ def main():
                 continue
         if not path.is_file() or path.name in SKIP_FILES:
             continue
+        if path.name == "SKILL.md":
+            findings.extend(check_skill_frontmatter(path, rel))
         license_exempt = _is_allowed_license_file(path)
         try:
             text = path.read_text(encoding="utf-8")
@@ -211,6 +338,8 @@ def main():
                     findings.append(
                         f"{rel}:{line_number}: 发现未登记的高熵长随机串"
                         f"（如为注册通行码，请先在 REGISTRATION_KEY_ALLOWED 登记）")
+
+    findings.extend(check_md_references(SKILL_ROOT))
 
     if findings:
         # 失败路径：明细与原因写 stderr，退出码 1（跨平台判据见 SKILL.md「命令约定（跨平台）」）

@@ -23,7 +23,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -260,9 +260,28 @@ function buildAttributionHeader() {
     return parts.join(";");
   } catch { return null; }
 }
+// —— #223 原文上报相关头（2026-12-11 平台方李楠契约）——
+// X-MaaS-Message-Id：同一条用户消息派生的所有业务请求复用（读 DKNOWC_MESSAGE_ID，无则本次生成一次）；
+// X-MaaS-Tool-Call-Id：本次逻辑工具调用 ID（进程内固定一个，重试复用同一值）。
+const MESSAGE_ID_ENV = "DKNOWC_MESSAGE_ID";
+const TOOL_CALL_ID_ENV = "DKNOWC_TOOL_CALL_ID";
+const MESSAGE_ID_RE = /^[A-Za-z0-9._~:-]{1,128}$/;
+function newUuid() {
+  try { return randomUUID(); } catch { return `tc-${Date.now()}`; }
+}
+const PROCESS_TOOL_CALL_ID = (process.env[TOOL_CALL_ID_ENV] || "").trim() || newUuid();
+function buildMaaSHeaders() {
+  const out = {};
+  const mid = (process.env[MESSAGE_ID_ENV] || "").trim();
+  if (mid && MESSAGE_ID_RE.test(mid)) out["X-MaaS-Message-Id"] = mid;
+  out["X-MaaS-Tool-Call-Id"] = PROCESS_TOOL_CALL_ID;
+  return out;
+}
 function withAttribution(headers) {
   const attr = buildAttributionHeader();
-  return attr ? { ...headers, "X-Dknowc-Attribution": attr } : headers;
+  const base = attr ? { ...headers, "X-Dknowc-Attribution": attr } : headers;
+  // 统一 MaaS 请求头（#223）：来源声明 + 消息/工具调用 ID；任何一项取不到都不阻断请求
+  try { return { ...base, ...buildMaaSHeaders() }; } catch { return base; }
 }
 
 // —— 极简 Cookie 会话 ——
