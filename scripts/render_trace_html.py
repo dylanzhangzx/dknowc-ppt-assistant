@@ -48,7 +48,7 @@ import trust_digest  # 核验记录指纹（1.0.1，--verify-file 的失效检�
 # 1.0.4 契约出口（G1）：机器可读的版本/码表/阶段/labels 形态/脚本 SHA
 #    —— 纯只读，不改任何渲染或判定行为；`--contract` 输出 JSON 后直接退出。
 # ============================================================
-KERNEL_VERSION = "1.0.6"
+KERNEL_VERSION = "1.0.7"
 CONFIG_SCHEMA_VERSION = "1"
 KERNEL_SCRIPTS = (
     "render_trace_html.py",
@@ -432,10 +432,10 @@ def parse_year_month(raw: str) -> Optional[Tuple[int, int]]:
     text = str(raw or "").strip()
     if not text:
         return None
-    m = re.search(r"(20\d{2})\s*[年./-]\s*(\d{1,2})", text)
+    m = re.search(r"((?:19|20)\d{2})\s*[年./-]\s*(\d{1,2})", text)
     if m:
         return int(m.group(1)), min(int(m.group(2)), 12)
-    m = re.search(r"(20\d{2})", text)
+    m = re.search(r"((?:19|20)\d{2})", text)
     if m:
         return int(m.group(1)), 1
     return None
@@ -464,49 +464,6 @@ def clean_paragraph_noise(text: str) -> str:
         return value[m.end():].strip()
     value = re.sub(r"https?://\S+", " ", value)
     return re.sub(r"[ \t]{2,}", " ", value).strip()
-
-
-# 1.0.6（段落级匹配等级渲染，2026-12 反馈）：接口在 段落[] 上返回该字段，
-# 语义固定为 S 匹配 / I 包含匹配 / P 部分匹配 / R 相关。
-# 只做展示：不参与排序、不参与核验判定（该字段接口侧本身不稳定，只作参考）；
-# 字段缺失或取值无法识别时一律不显示——不占位、不报错、不猜值。
-MATCH_LEVEL_LABELS = {"S": "匹配", "I": "包含匹配", "P": "部分匹配", "R": "相关"}
-_MATCH_LABEL_CODES = {label: code for code, label in MATCH_LEVEL_LABELS.items()}
-
-
-def _match_level_code(value: Any) -> str:
-    """等级取值 → S/I/P/R 之一；无法识别返回空串。
-
-    接口实际形态不止一种（用真机产物核实）：`S`、`部分匹配（P）`、`匹配（S）`、
-    `P 部分匹配`，也见过纯中文标签。按「括号内字母 → 独立字母词 → 纯中文标签」
-    三级识别；都不命中就当作没有等级（不猜、不截断、不把原值当结论）。
-    """
-    raw = str(value or "").strip()
-    if not raw:
-        return ""
-    m = re.search(r"[（(\[]\s*([A-Za-z]{1,4})\s*[）)\]]", raw)
-    if m and m.group(1).upper() in MATCH_LEVEL_LABELS:
-        return m.group(1).upper()
-    for token in re.split(r"[^A-Za-z]+", raw):
-        if token.upper() in MATCH_LEVEL_LABELS:
-            return token.upper()
-    label = re.sub(r"[（(\[][^）)\]]*[）)\]]", "", raw).strip()
-    return _MATCH_LABEL_CODES.get(label, "")
-
-
-def match_level_text(value: Any) -> str:
-    """等级 → 面向用户的短文本（如「S 匹配」）；缺失/未知返回空串。"""
-    code = _match_level_code(value)
-    return f"{code} {MATCH_LEVEL_LABELS[code]}" if code else ""
-
-
-def match_level_chip(value: Any) -> str:
-    """段落级等级徽标 HTML；缺失/未知返回空串（不占位、不报错）。"""
-    code = _match_level_code(value)
-    if not code:
-        return ""
-    text = match_level_text(value)
-    return f'<span class="mlv mlv-{code.lower()}" title="段落匹配等级：{text}">{text}</span>'
 
 
 def paragraph_text(item: Dict[str, Any]) -> str:
@@ -549,14 +506,12 @@ def content_segments(item: Dict[str, Any]) -> List[Dict[str, str]]:
             text = first_str(para.get("text"), para.get("内容"), para.get("content"), para.get("summary"))
             title = first_str(para.get("title"), para.get("标题"), para.get("name"))
             pid = first_str(para.get("id"), para.get("idx"), para.get("index"), para.get("seq"), para.get("编号"))
-            # 1.0.6（段落级匹配等级渲染）：段落级匹配等级，原样带出（渲染层再决定是否展示）
-            level = first_str(para.get("匹配等级"), para.get("match_level"), para.get("matchLevel"))
             if text or title:
-                segments.append({"id": pid, "title": title, "text": text, "level": level})
+                segments.append({"id": pid, "title": title, "text": text})
         else:
             text = first_str(para)
             if text:
-                segments.append({"id": "", "title": "", "text": text, "level": ""})
+                segments.append({"id": "", "title": "", "text": text})
     return segments
 
 
@@ -689,6 +644,16 @@ def source_from_article(item: Dict[str, Any], index: int, segment: Optional[Dict
         "verify_note": user_facing_text(first_str(item.get("核验"), item.get("verification"), item.get("核验说明"))),
         "area": first_str(item.get("intentionArea"), item.get("area"), item.get("地域")),
     }
+    # 1.0.7（rev6）：**稳定身份**——指纹用 article_id，角标用 id，两者不能混。
+    # 之前指纹误把 `id`（展示编号，会被重排）当 article_id，导致「无 URL 时业务侧传真文章Id也对不上」。
+    source["article_id"] = first_str(
+        item.get("文章Id"), item.get("articleId"), item.get("article_id"),
+        item.get("docId"), item.get("doc_id"),
+        vo.get("articleId"), vo.get("article_id"),
+    )
+    if not source["article_id"]:
+        # 兼容：历史输入没有文章Id 时退回「重排前的材料编号」，至少保住顺序区分度（COMPAT 已写明）
+        source["article_id"] = explicit_id or str(index)
     # 段落级数据（多段分块展示用）：每段 {chain:[文章,章节,子节...], text}
     # 段落标题自带 > 层级，拆级成面包屑；段落标题与文章标题相同或缺失时链只含文章一级。
     segments = []
@@ -699,8 +664,7 @@ def source_from_article(item: Dict[str, Any], index: int, segment: Optional[Dict
             levels = levels[1:]
         seg_text = clean_paragraph_noise(seg.get("text"))
         chain_lvls = [source["title"]] + levels
-        segments.append({"chain": chain_lvls, "text": strip_leading_chain(seg_text, chain_lvls),
-                         "level": seg.get("level") or ""})
+        segments.append({"chain": chain_lvls, "text": strip_leading_chain(seg_text, chain_lvls)})
     source["segments"] = segments
     # 首段章节位置（兼容旧单行引用处）
     first_chain = segments[0]["chain"][1:] if segments else []
@@ -1076,7 +1040,9 @@ def normalize_self_check(raw: Any,
 
 def compute_verification(answer: str, sources: List[Dict[str, str]], payload: Dict[str, Any],
                          generated_at: Optional[datetime] = None,
-                         stage: str = "") -> Dict[str, Any]:
+                         stage: str = "", id_map: Optional[Dict[str, str]] = None,
+                         evidence_items: Optional[List[Dict[str, str]]] = None,
+                         digest_answer: Optional[str] = None) -> Dict[str, Any]:
     """核验报告单数据。只计算脚本真实可得的结果，不虚构通过。
 
     1.0.4：新增 stage（`--stage` 的取值，如 outline/final）。`agent_track.required_labels`
@@ -1199,9 +1165,11 @@ def compute_verification(answer: str, sources: List[Dict[str, str]], payload: Di
             record = verify_record.get("record") if isinstance(verify_record.get("record"), dict) else verify_record
             verdict = str(verify_record.get("verdict") or (record or {}).get("verdict") or "").strip()
             verify_state["verdict"] = verdict
-            evidence_items = [{"id": s.get("id"), "url": s.get("url")} for s in sources]
+            # 指纹身份键：优先用重排前采集的 article_id（C-1），缺省回退渲染后 sources
+            _ev = evidence_items if evidence_items else [{"id": it.get("id"), "url": it.get("url")}
+                                                        for it in sources]
             # 业务侧 digest 口径未对齐时可关闭比对（只采信 verdict/issues），避免"永远 stale"
-            stale = (trust_digest.stale_reason(record, answer, evidence_items)
+            stale = (trust_digest.stale_reason(record, digest_answer if digest_answer is not None else answer, _ev)
                      if verify_cfg.get("compare_digests", True) else "")
             issues = [str(x) for x in (verify_record.get("issues") or []) if str(x).strip()][:20]
             if stale:
@@ -1311,6 +1279,9 @@ def compute_verification(answer: str, sources: List[Dict[str, str]], payload: Di
             "citation_strict_ids": _strict,
             "title_promotion": str(CONFIG.get("title_promotion") or "auto"),
         },
+        # 1.0.7（#2 R-1）：输入编号 → 报告编号 的映射。自检/核验记录里的 [n] 写的是输入编号，
+        # 渲染器把材料按角标首现重排后，两者会错位（实测：自检说 [2] 是甲文、卡片 [2] 是乙文）。
+        "id_map": dict(id_map or {}),
         "manual_checks": list(dict.fromkeys(
             [str(x) for x in (payload.get("verificationChecks") or payload.get("verification_checks") or []) if str(x).strip()]
             + verify_manual
@@ -1629,7 +1600,7 @@ def parse_answer_blocks(answer: str, valid_ids: set, chip_map: Optional[Dict[str
                     body_txt = f'<span class="sc-excerpt rich tbl-holder" data-tbl="{esc(tbl_key)}"></span>'
                 else:
                     body_txt = f'<span class="sc-excerpt">{esc(text)}</span>'
-                inner = f'<i class="jb-no">{esc(cid)}</i>{match_level_chip(seg.get("level"))}{body_txt}'
+                inner = f'<i class="jb-no">{esc(cid)}</i>{body_txt}'
                 item = f'<span class="jb-quote" role="button" tabindex="0">{inner}</span>'
                 quote += render_crumb(seg.get("chain") or []) + item
         elif jb["excerpt"]:
@@ -1916,15 +1887,33 @@ def render_verify_panel(v: Dict[str, Any]) -> str:
     am = list(sc.get("evidence_missing") or [])
     pend = int(sc.get("pending") or 0)
     total = sc["total"]
+    # 1.0.7（#5）：分母可读——本阶段只要求子集时，分母用「本阶段项数」并说明其余项不要求，
+    # 不再出现「4/6」这种看不出分母含义的写法。
+    _req = [str(x) for x in (sc.get("required") or []) if str(x).strip()]
+    _stage_only = bool(_req) and len(_req) < total
+    denom = len(_req) if _stage_only else total
+    # 分子与分母同源：本阶段只要求子集时，只数「本阶段要求项」里通过的，避免出现「5/2」这种怪数
+    _num = (sum(1 for _lb, _it in sc["items"].items()
+                if _lb in set(_req) and _it.get("status") == "pass")
+            if _stage_only else sc["passed"])
     verdict_zh = {"pass": "通过", "fail": "未通过", "pending": "待人工复核",
                   "evidence_missing": "证据不足", "none": "未记录"}
 
+    # 1.0.7（#2 R-1）：自检/核验记录里的 [n] 写的是**输入材料编号**，而报告正文角标与卡片
+    # 用的是重排后的编号。这里按渲染同源的映射改写，避免「自检说 [2] 是甲文、点开 [2] 是乙文」。
+    _idmap = {str(k): str(val) for k, val in ((v.get("id_map") or {}) if isinstance(v, dict) else {}).items()}
+
+    def _remap_ids(text: str) -> str:
+        if not _idmap or not text:
+            return text
+        return re.sub(r"\[(\d+)\]", lambda m: "[" + _idmap.get(m.group(1), m.group(1)) + "]", str(text))
+
     def _item_text(label: str, item: dict) -> str:
         parts = [f"结论：{verdict_zh.get(item.get('status'), '未记录')}"]
-        basis = (item.get("basis") or "").strip()
+        basis = _remap_ids((item.get("basis") or "").strip())
         if basis:
             parts.append(f"依据：{basis[:160]}")
-        ev = [x for x in (item.get("evidence") or []) if x and x != basis][:3]
+        ev = [_remap_ids(x) for x in (item.get("evidence") or []) if x][:3]
         if ev:
             parts.append("证据：" + "；".join(x[:90] for x in ev))
         if item.get("missing"):
@@ -1939,8 +1928,11 @@ def render_verify_panel(v: Dict[str, Any]) -> str:
         clean = not am and not pend
         cls = "ok" if clean else "warn"
         mark = "✓" if clean else "◐"
-        head = f'AI 验收 {sc["passed"]}/{total} 有据'
+        head = (f'AI 验收 {_num}/{denom} 有据（本阶段 {denom} 项）'
+                if _stage_only else f'AI 验收 {_num}/{denom} 有据')
         detail_parts = []
+        if _stage_only:
+            detail_parts.append(f"另 {total - denom} 项本阶段不要求")
         if am:
             detail_parts.append(f"{len(am)} 项证据不足（{'、'.join(am[:3])}{'…' if len(am) > 3 else ''}）")
         if pend:
@@ -2171,7 +2163,6 @@ def render_segments(source: Dict[str, Any]) -> str:
         if not text:
             continue
         blocks.append(f'<div class="seg-block">{render_crumb(seg.get("chain") or [])}'
-                      f'{match_level_chip(seg.get("level"))}'
                       f'{render_excerpt_html(text)}</div>')
     return "".join(blocks) if blocks else render_excerpt_html(source.get("excerpt") or "接口返回中未识别到可展示的摘录。")
 
@@ -2727,16 +2718,6 @@ a.jb-quote{text-decoration:none}
   padding:3px 9px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;display:inline-block;max-width:100%;
   overflow-wrap:break-word}
 .crumb i{font-style:normal;color:#94a3b8;margin:0 2px;font-weight:400}
-/* 1.0.6（段落级匹配等级渲染）段落匹配等级徽标：与标题链同行展示；缺失时不渲染任何占位 */
-.mlv{display:inline-flex;align-items:center;font-size:10.5px;font-weight:700;border-radius:6px;
-  padding:0 6px;margin:0 0 6px 6px;white-space:nowrap;vertical-align:middle;border:1px solid #dbe3ec;
-  color:#334155;background:#f1f5f9}
-.seg-block .mlv{margin:0 0 6px}
-.jb-quote .mlv{margin:0 0 0 6px}
-.mlv-s{color:#0b5d3b;background:#e8f6ee;border-color:#b7e2c9}
-.mlv-i{color:#0b4f6c;background:#e6f4fb;border-color:#a9d8ea}
-.mlv-p{color:#92400e;background:#fffbeb;border-color:#fde68a}
-.mlv-r{color:#475569;background:#f1f5f9;border-color:#dbe3ec}
 .seg-block{margin:0 0 10px;padding:12px 14px;background:#f8fafc;border-left:3px solid #dbe3ec;border-radius:0 9px 9px 0}
 .seg-block:last-child{margin-bottom:0}
 .seg-block .crumb{display:block;margin:0 0 8px;padding:0;background:none;border:0;border-radius:0;
@@ -3328,6 +3309,10 @@ def render_html(payload: Dict[str, Any], title: str, answer_override: str = "", 
     _calls_meta = payload.get("search_meta") if isinstance(payload.get("search_meta"), dict) else {}
     payload = unwrap(payload)
     answer = normalize_citations(answer_override) if answer_override.strip() else extract_answer(payload)
+    # 1.0.7（rev4）：指纹必须绑定**业务侧能复算的文本**——标题升格（下面几行会给答案加 `# 标题`）
+    # 是渲染器单方面的呈现变换，若把它算进 answer_digest，业务侧（对原始答案算）就会永远 stale
+    # （PPT 复测：raw / +换行 / normalize / strip 四种写法全判不一致）。故在升格前留一份快照。
+    _digest_answer = answer
     # 无 markdown 标题的答案：首个非空行若为短标题形态（≤60 字、非列表/表格/标题语法、
     # 不以句读结尾），升格为 `# 标题` 行——文头标题、章节卡、TOC、图表锚点全链路随 heading
     # 自然工作，标题行不再在正文重复渲染（2026-10-14 修复：实测纯文本首行答案的报告页
@@ -3341,14 +3326,20 @@ def render_html(payload: Dict[str, Any], title: str, answer_override: str = "", 
             answer = f"# {_first}\n{_rest}"
     sources = align_sources_to_answer(answer, extract_sources(payload, snapshot_enabled=snapshot_enabled))
     # 角标按首次出现顺序重排为 1..N（含材料卡同步重编号与未引用分组），宿主实测反馈要求
-    answer, sources = renumber_citations(answer, sources)
+    # C-1：证据指纹的身份键必须在**重排前**采集——重排会把 id 改成报告角标号（会漂移），
+    # 这里用材料原始编号作为 article_id，供 trust_digest 在「无 URL」时兜底区分。
+    _evidence_items = [{"article_id": str(src.get("article_id") or src.get("id") or ""),
+                        "url": src.get("url") or ""} for src in sources]
+    answer, sources, _id_map, _cited_map = renumber_citations_with_map(answer, sources)
     # 1.0.2：内容判断全部归 AI——渲染器不做任何"某句是否被原文支持"的判断，
     # 只保证结构（角标绑定、摘录可比对、不可引用材料不作依据、自检有据）。
     used = citation_ids(answer)
     generated_at = generated_at or datetime.now()
     generated = generated_at.strftime("%Y-%m-%d %H:%M")
 
-    verification = compute_verification(answer, sources, payload, generated_at, stage=stage_id)
+    verification = compute_verification(answer, sources, payload, generated_at, stage=stage_id,
+                                         id_map=_cited_map, evidence_items=_evidence_items,
+                                         digest_answer=_digest_answer)
     # 1.0.2 两轨验收：不合格不进交付——结构不合格或 AI 验收未通过时直接退出，不生成 HTML。
     # 交付物只有"合格"这一种形态；发现问题就修复后重跑，而不是把问题交给用户。
     if not verification["overall"]["passed"]:
@@ -3371,6 +3362,10 @@ def render_html(payload: Dict[str, Any], title: str, answer_override: str = "", 
         )
     chip_map = build_chip_data(sources)
     blocks, _ = parse_answer_blocks(answer, {s["id"] for s in sources}, chip_map)
+    # 1.0.7（#3 R-5）：页眉「正文实际引用 N 处」改为**页面实际可见角标数**。
+    # 此前按 answer 里的裸标记计数：块级去重（同一段内同一材料只保留最后一次角标）与
+    # 标题内角标剥离后，实际渲染出的角标更少——法律实测「声明 42 / 可见 33」。
+    process_stats["n_cite_marks"] = sum(str(b.get("html") or "").count('<sup class="cite') for b in blocks)
     # 胶囊内表格数据汇总（span 内静态表格会被解析器拆散，改为页尾 JSON + 展开时 JS 注入）
     jb_tables: Dict[str, str] = {}
     for cid, jb in chip_map.items():
@@ -3404,6 +3399,17 @@ def render_html(payload: Dict[str, Any], title: str, answer_override: str = "", 
     export_payload = {"title": display_title, "markdown": strip_citation_markers(answer)}
     export_json = _json_for_html(export_payload)
     export_script = f'<script type="application/json" id="doc-export">{export_json}</script>\n' 
+    # 1.0.7（#18）：导出「输入编号 → 报告编号」映射。产品侧的「引用对照表 / 自检回写」用的是
+    # 输入材料编号，而报告正文角标与卡片锚点用的是重排后编号；不给映射就只能用旧编号（公文实测 26/33 对不上）。
+    _cm_sorted = sorted((_id_map or {}).items(),
+                        key=lambda kv: (int(kv[0]) if str(kv[0]).isdigit() else 10 ** 9, str(kv[0])))
+    cite_map_payload = {
+        "kernel_version": KERNEL_VERSION,
+        "note": "输入材料编号 → 报告可见编号（正文角标与卡片锚点同源）；未引用材料给面板锚点号",
+        "map": {str(k): str(v) for k, v in _cm_sorted},
+    }
+    cite_map_script = (f'<script type="application/json" id="citation-map">'
+                       f'{_json_for_html(cite_map_payload)}</script>\n')
 
     meta_bits = []
     if process_stats["n_searches"]:
@@ -3544,7 +3550,7 @@ def render_html(payload: Dict[str, Any], title: str, answer_override: str = "", 
 {render_toc(sections, chart_toc)}
 
 <div class="ev-panel" id="ev-pop" hidden></div>
-{export_script}{jb_tables_script}<div class="cite-mask" aria-hidden="true"></div>
+{export_script}{cite_map_script}{jb_tables_script}<div class="cite-mask" aria-hidden="true"></div>
 <div class="cite-modal" role="dialog" aria-label="引用依据">
   <div class="cite-modal-head"><b>引用依据</b><button class="cite-modal-close" type="button">收起</button></div>
   <div class="cite-modal-body"></div>
@@ -3568,12 +3574,24 @@ def renumber_citations(answer: str, sources: List[Dict[str, str]]) -> Tuple[str,
     被引用的材料按新编号排在前面（编号与正文角标一一对应，used=True）；
     未引用召回材料移入"未引用素材"分组（used=False，不占角标编号，锚点用独立递增号）。
     """
+    _answer, _sources, _map, _cited_map = renumber_citations_with_map(answer, sources)
+    return _answer, _sources
+
+
+def renumber_citations_with_map(answer: str, sources: List[Dict[str, str]]
+                                ) -> Tuple[str, List[Dict[str, str]], Dict[str, str], Dict[str, str]]:
+    """同 `renumber_citations()`，额外返回两套映射（1.0.7 #2/#18）。
+
+    - 全量映射：输入编号 → 报告编号（含未引用材料的面板锚点号），供 `citation_map` 导出；
+    - 已引用映射：只含正文真正引用的材料，供**自检/核验记录改写**——未引用材料的号是面板
+      锚点而不是引用号，把自检里的 `[n]` 改成面板号会产生「指向一个未被引用的材料」的假象
+      （审核 2026-12-15 观察 1）。
+    """
     # 1.0.3：严格模式下只重排本次材料集合内的角标，集合外的 [n]（文号/条款序号）原样保留
     cited_order = citation_ids(answer, {s["id"] for s in sources} if citation_strict() else None)
     if not cited_order:
-        for s in sources:
-            s["used"] = False
-        return answer, sources
+        # 观察 2（审核 2026-12-15）：不要改写入参——返回副本，调用方传入的 sources 保持原样
+        return answer, [dict(s, used=False) for s in sources], {}, {}
     mapping = {old: str(new) for new, old in enumerate(cited_order, start=1)}
     answer = re.sub(r"\[(\d+)\]", lambda m: "[" + mapping.get(m.group(1), m.group(1)) + "]", answer)
     by_old: Dict[str, Dict[str, str]] = {}
@@ -3598,8 +3616,10 @@ def renumber_citations(answer: str, sources: List[Dict[str, str]]) -> Tuple[str,
         s2["used"] = False
         # 未引用材料 id 一并改为面板锚点号，避免旧编号与重排后的角标空间撞号
         s2["id"] = str(next_panel)
+        mapping[s["id"]] = str(next_panel)
         rest.append(s2)
-    return answer, cited_sorted + rest
+    cited_map = {old: mapping[old] for old in cited_order if old in mapping}
+    return answer, cited_sorted + rest, mapping, cited_map
 
 
 def align_sources_to_answer(answer: str, sources: List[Dict[str, str]]) -> List[Dict[str, str]]:

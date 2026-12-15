@@ -14,11 +14,18 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 Title:
 
-v1.7.5 - GitHub public release
+v1.7.6 - GitHub public release
 
 Body:
 
 This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.7.6):
+
+- **Rendering kernel upgraded to 1.0.7 (rev6)**: evidence fingerprints now use the stable **article id** (`article_id`) while visible citation numbers stay in `id`; fingerprint snapshots are taken *before* title promotion; `canonical_answer()` absorbs full-width `【1】`, footnote `[^1]` and trailing-whitespace differences — eliminating false "stale" results.
+- **Quality check adds soft layout review**: text-overlap and information-density heuristics now emit **warnings only** (never errors) so they never block export.
+- **Search output location**: `trusted_search.py -o` now resolves relative paths against `--run` (session run directory) or the current working directory — it no longer writes into the skill installation directory. Path errors return a clear Chinese message (exit 2) instead of a traceback.
+- **Capabilities intact**: template registration and the fixed-script library remain bundled (restored in 1.7.5).
 
 Highlights (v1.7.5):
 

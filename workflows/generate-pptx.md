@@ -37,7 +37,9 @@ python3 {skillDir}/scripts/initialize.py
 
 ```bash
 # 属地事项：--service-area 传单个地名（脚本会从 query 自动识别唯一地名补齐；--no-auto-area 可关）
-python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值 --service-area 单个地域 --eff-time 单个时间点 --json-only --output official-docs/search-results/NN_语义名.json
+# 产物落点（1.7.6 起）：`--run` 指会话运行目录 → 相对 --output 落在该目录下；
+# 不传 --run 时落在**当前工作目录**（不再写入 skill 安装目录，脚本会拒绝写安装目录）
+python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值 --service-area 单个地域 --eff-time 单个时间点 --json-only --run "$RUN" --output official-docs/search-results/NN_语义名.json
 ```
 
 **V2 检索通道（v1.4.0 起）**：端点为可信搜索 V2，`--search-type` **每次调用必填单值**——按素材类型映射：**政策依据路传 `policy`**（文章级发文字号基本只在 policy 路返回）、**数据支撑与参考案例路传 `govSite`**（`affair`/`qa` 实测 0 篇不用，`private` 未开通）；**混传报错**——需要多类来源就分路调用后合并（混传会共用结果名额、稀释政策文件与文号覆盖）。默认参数已定档 `segmentCount=4`、`MaterialLength=18000`（受控实测最优，一般不改）；成功判定 `ret==0 且 content.code==200`，业务错误（HTTP 200 + 中文 msg）不落盘直接按报错处理。
@@ -75,7 +77,7 @@ python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值
 
 把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.2 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
 
-**运行目录（1.7.0 起）**：报告管线把中间产物与报告写在会话工作区的独立运行目录，**不得写进 skill 安装目录**（脚本会直接拒绝）：
+**运行目录（1.7.0 起）**：报告管线把中间产物与报告写在会话工作区的独立运行目录，**不得写进 skill 安装目录**（脚本会直接拒绝）。**检索产物落点（1.7.6 起变更）**：`trusted_search.py -o` 的相对路径基准是 `--run` 目录，**不传 `--run` 则用当前工作目录**；旧版默认写 skill 安装目录的 `official-docs/search-results/`，该行为已取消：
 
 ```bash
 RUN="${WORKSPACE}/runs/$(date +%Y%m%d-%H%M%S)-<项目短名>"
@@ -231,6 +233,7 @@ python3 {skillDir}/scripts/render_trace_html.py "$RUN/input_final.json" \
 - **交付清单只含上面这三件**（`projects/<项目名>/exports/` 下；P01 预览页按需可选）：
   - **每个产物只交付一份**——不得把 `$RUN` 内的运行时报告与 `exports/` 归档件同时交付（否则用户无法判断该看哪一份）；
   - **所有中间产物一律不交付**：检索 JSON、提纲/成稿答案文件、内容包、SVG 源文件、质检报告、`$RUN/` 内的 input JSON 与临时报告（统一口径：交付物只有最终产物）；
+- **不删除工作区文件（2026-12-15 反馈）**：「不交付」≠「删除」。`svg_output/`、`projects/<项目名>/` 下的中间产物、`$RUN/` 运行目录**一律保留原处**，**禁止**用批量删除/清理命令收尾（宿主对批量删除会弹确认，多次中断正常生成）；只允许脚本覆盖同名目标文件（导出用固定 `-o` 文件名）。如需回收空间，由用户自行处理。
   - 交付清单**逐个显式列出文件绝对路径**传给 `deliver_outputs.py`，不用通配符、不整目录交付；交付后核对工作区里就是这几件、无多余同名文件。
 - **宿主环境交付（WorkBuddy 等）：交付前一律运行交付复制**（宿主只展示工作区文件，**不得向用户展示 skill 内部路径**）：
 

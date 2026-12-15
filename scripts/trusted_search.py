@@ -60,23 +60,37 @@ def _resolve_key():
         return os.environ.get("DKNOWC_API_KEY")
 
 
-def resolve_output_json(output_path: str) -> Path:
-    """把搜索结果 JSON 落到 official-docs/search-results/，阻断路径遍历。"""
+class OutputPathError(ValueError):
+    """输出路径非法（写入 Skill 安装目录 / 路径不可用）：调用方转成中文提示并 exit 2。"""
+
+
+def resolve_output_json(output_path: str, run_dir: Optional[str] = None) -> Path:
+    """解析搜索结果 JSON 的落盘位置（2026-12-15 反馈修正）。
+
+    口径（1.7.6 起）：
+    - **默认落在会话工作区**：`--run <会话 run 目录>` 优先；未传 `--run` 时用当前工作目录（CWD），
+      **不再默认写进 Skill 安装目录**（此前会把检索产物写进安装目录，违反 run 目录约定）；
+    - **接受绝对路径**（此前传绝对路径会抛 traceback），但仍拒绝写入 Skill 安装目录；
+    - 非法路径抛 `OutputPathError`（中文消息），由 CLI 转成 exit 2，**不暴露 Python 栈**。
+    """
     raw_path = Path(output_path).expanduser()
     if raw_path.is_absolute():
         resolved = raw_path.resolve()
-    elif raw_path.parent == Path("."):
-        resolved = (SEARCH_RESULTS_DIR / raw_path.name).resolve()
     else:
-        resolved = (SKILL_ROOT / raw_path).resolve()
+        base = Path(run_dir).expanduser().resolve() if run_dir else Path.cwd().resolve()
+        resolved = (base / raw_path).resolve()
 
     if resolved.suffix.lower() != ".json":
         resolved = resolved.with_suffix(".json")
+
+    # 只挡「写进 Skill 安装目录」，不再强制 official-docs/search-results/ 子树
     try:
-        resolved.relative_to(SEARCH_RESULTS_DIR.resolve())
+        resolved.relative_to(SKILL_ROOT.resolve())
     except ValueError:
-        raise ValueError(f"输出文件必须位于 official-docs/search-results/ 内: {output_path}")
-    return resolved
+        return resolved
+    raise OutputPathError(
+        f"输出路径不能位于 Skill 安装目录内：{resolved}\n"
+        f"       请改用会话工作区路径，例如 `--run <会话run目录> -o official-docs/search-results/01.json`")
 
 
 def _pick(*values: Optional[str]) -> str:
@@ -470,7 +484,8 @@ def main() -> None:
     parser.add_argument("--show-payload", action="store_true", help="打印请求参数")
     parser.add_argument("--dry-run", action="store_true", help="只打印请求参数，不发起请求")
     parser.add_argument("--json-only", action="store_true", help="仅输出原始 JSON")
-    parser.add_argument("--output", "-o", help="搜索结果 JSON 文件名，写入 official-docs/search-results/（配合 --json-only 使用）")
+    parser.add_argument("--output", "-o", help="搜索结果 JSON 路径（相对路径基于 --run 或当前工作目录；绝对路径也接受；不得写入 Skill 安装目录）")
+    parser.add_argument("--run", help="会话运行目录（相对 --output 的基准；不传则用当前工作目录）")
     parser.add_argument("--timeout", type=int, default=60, help="请求超时秒数")
     args = parser.parse_args()
 
@@ -539,10 +554,23 @@ def main() -> None:
                     _a["非官方来源"] = True
         raw_json = json.dumps(body, ensure_ascii=False, indent=2)
         if args.output:
-            output_path = resolve_output_json(args.output)
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(raw_json, encoding="utf-8")
-            print(f"已保存搜索结果 JSON：{output_path.relative_to(SKILL_ROOT)}")
+            try:
+                output_path = resolve_output_json(args.output, getattr(args, "run", None))
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.write_text(raw_json, encoding="utf-8")
+            except OutputPathError as exc:
+                print(f"错误：{exc}", file=sys.stderr)
+                sys.exit(2)
+            except OSError as exc:
+                print(f"错误：无法写入搜索结果 JSON（{exc}）；请检查目录是否存在/是否有写权限。",
+                      file=sys.stderr)
+                sys.exit(2)
+            shown = output_path
+            try:
+                shown = output_path.relative_to(Path.cwd().resolve())
+            except ValueError:
+                pass
+            print(f"已保存搜索结果 JSON：{shown}")
         else:
             print(raw_json)
         return

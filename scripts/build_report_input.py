@@ -97,6 +97,10 @@ def find_merged_articles(payload: Any) -> List[Dict[str, Any]]:
 def map_merged_article(item: Dict[str, Any]) -> Dict[str, Any]:
     """单篇文章（接口形态）→ 通用材料。只改包装，不改内容。"""
     number = item.get("编号") or item.get("index") or item.get("idx") or item.get("角标")
+    # 1.0.7（rev6）：把检索返回的**真实文章Id**透传进 report_input。它与「编号/角标」是两回事：
+    # 编号是展示序号（会被重排），文章Id 是稳定身份，指纹在无 URL 时要靠它区分证据。
+    article_id = first_str(item.get("文章Id"), item.get("articleId"), item.get("article_id"),
+                           item.get("docId"), item.get("doc_id"), item.get("id"))
     doc_number = first_str(item.get("文号"), item.get("发文字号"), item.get("writtenText"),
                            item.get("doc_number"))
     material: Dict[str, Any] = {
@@ -117,6 +121,8 @@ def map_merged_article(item: Dict[str, Any]) -> Dict[str, Any]:
     }
     if number not in (None, "", []):
         material["编号"] = number
+    if article_id:
+        material["文章Id"] = article_id
     paragraphs = item.get("段落") or item.get("paragraphs")
     if isinstance(paragraphs, list) and paragraphs:
         material["段落"] = paragraphs
@@ -156,6 +162,10 @@ def map_assembly_material(item: Dict[str, Any], used: bool = True) -> Dict[str, 
         material["已引用"] = False
     if item.get("编号") not in (None, "", []):
         material["编号"] = item.get("编号")
+    _aid = first_str(item.get("文章Id"), item.get("articleId"), item.get("article_id"),
+                     item.get("docId"), item.get("doc_id"))
+    if _aid:
+        material["文章Id"] = _aid
     return {k: v for k, v in material.items() if v not in (None, "")}
 
 
