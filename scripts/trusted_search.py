@@ -73,24 +73,30 @@ def resolve_output_json(output_path: str, run_dir: Optional[str] = None) -> Path
     - **接受绝对路径**（此前传绝对路径会抛 traceback），但仍拒绝写入 Skill 安装目录；
     - 非法路径抛 `OutputPathError`（中文消息），由 CLI 转成 exit 2，**不暴露 Python 栈**。
     """
+    # 1.0.8（S9 输出路径收敛）：允许根＝`--run` 目录（缺省＝当前工作目录）。
+    # 相对/绝对/软链一律 resolve() 后校验；越界 → OutputPathError（中文提示，exit 2）。
     raw_path = Path(output_path).expanduser()
-    if raw_path.is_absolute():
-        resolved = raw_path.resolve()
-    else:
-        base = Path(run_dir).expanduser().resolve() if run_dir else Path.cwd().resolve()
-        resolved = (base / raw_path).resolve()
+    allowed_root = Path(run_dir).expanduser().resolve() if run_dir else Path.cwd().resolve()
+    resolved = raw_path.resolve() if raw_path.is_absolute() else (allowed_root / raw_path).resolve()
 
     if resolved.suffix.lower() != ".json":
         resolved = resolved.with_suffix(".json")
 
-    # 只挡「写进 Skill 安装目录」，不再强制 official-docs/search-results/ 子树
     try:
         resolved.relative_to(SKILL_ROOT.resolve())
     except ValueError:
-        return resolved
-    raise OutputPathError(
-        f"输出路径不能位于 Skill 安装目录内：{resolved}\n"
-        f"       请改用会话工作区路径，例如 `--run <会话run目录> -o official-docs/search-results/01.json`")
+        pass
+    else:
+        raise OutputPathError(
+            f"输出路径不能位于 Skill 安装目录内：{resolved}\n"
+            f"       请改用会话工作区路径，例如 `--run <会话run目录> -o official-docs/search-results/01.json`")
+    try:
+        resolved.relative_to(allowed_root)
+    except ValueError:
+        raise OutputPathError(
+            f"--output 必须落在运行目录内（{allowed_root}），不能写到 run 目录之外：{resolved}\n"
+            f"       请改用 `--run <run目录> -o official-docs/search-results/01.json`（相对名）") from None
+    return resolved
 
 
 def _pick(*values: Optional[str]) -> str:
@@ -484,7 +490,7 @@ def main() -> None:
     parser.add_argument("--show-payload", action="store_true", help="打印请求参数")
     parser.add_argument("--dry-run", action="store_true", help="只打印请求参数，不发起请求")
     parser.add_argument("--json-only", action="store_true", help="仅输出原始 JSON")
-    parser.add_argument("--output", "-o", help="搜索结果 JSON 路径（相对路径基于 --run 或当前工作目录；绝对路径也接受；不得写入 Skill 安装目录）")
+    parser.add_argument("--output", "-o", help="搜索结果 JSON 路径；必须落在 --run 目录内（无 --run 时＝当前工作目录），不能写到 run 目录之外，也不得写入 Skill 安装目录")
     parser.add_argument("--run", help="会话运行目录（相对 --output 的基准；不传则用当前工作目录）")
     parser.add_argument("--timeout", type=int, default=60, help="请求超时秒数")
     args = parser.parse_args()

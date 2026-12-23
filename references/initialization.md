@@ -45,7 +45,7 @@ uv run --with python-pptx --with XlsxWriter python3 {skillDir}/scripts/svg_to_pp
 
 ## 2. 统一 API Key 管理（注册取 Key 全流程）
 
-skills.sh 版不内置 API Key。MaaS 注册取 Key（`scripts/register_key.mjs`，渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`、`source="agent"`——注册 body 的 `source` 是注册 API 的**合同标记**，服务端按它放行「老用户直接返 Key」，必须为 `agent`、不得传 skill 标识；调用来源统计走请求头 `X-Dknowc-Attribution` 的 `agentSource` 字段，值由脚本自动读包根 `attribution.json`，两者互不影响）。发码有三条路径，**默认走注册通行码通道**，失效才逐级回落，三条路径对用户等价：
+github 版不内置 API Key。MaaS 注册取 Key（`scripts/register_key.mjs`，渠道码 `8C8D411C-6A46-4E99-887D-87D9A1329930`、`source="agent"`——注册 body 的 `source` 是注册 API 的**合同标记**，服务端按它放行「老用户直接返 Key」，必须为 `agent`、不得传 skill 标识；调用来源统计走请求头 `X-Dknowc-Attribution` 的 `agentSource` 字段，值由脚本自动读包根 `attribution.json`，两者互不影响）。发码有三条路径，**默认走注册通行码通道**，失效才逐级回落，三条路径对用户等价：
 
 ### 2.1 注册通行码通道（默认，`flow:"key"`）
 

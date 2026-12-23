@@ -37,8 +37,9 @@ python3 {skillDir}/scripts/initialize.py
 
 ```bash
 # 属地事项：--service-area 传单个地名（脚本会从 query 自动识别唯一地名补齐；--no-auto-area 可关）
-# 产物落点（1.7.6 起）：`--run` 指会话运行目录 → 相对 --output 落在该目录下；
-# 不传 --run 时落在**当前工作目录**（不再写入 skill 安装目录，脚本会拒绝写安装目录）
+# 产物落点（1.0.8 起统一口径）：所有 `--output` **必须落在运行目录内** —— 有 `--run` 时＝run 目录，
+# 不传 `--run` 时＝当前工作目录；**run 目录之外的绝对路径被拒（exit 2，不建目录、不写文件）**；
+# 也不得写入 skill 安装目录。`trusted_search` / `websearch_convert` / `merge_search_results` / `build_trace_input` 同一口径。
 python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值 --service-area 单个地域 --eff-time 单个时间点 --json-only --run "$RUN" --output official-docs/search-results/NN_语义名.json
 ```
 
@@ -57,13 +58,13 @@ python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值
 
 1. **阶段二（可信联网）**：独立调用（不与库内路混传）：
    ```bash
-   python3 {skillDir}/scripts/trusted_search.py "<用户主题相关的检索词>" --search-channel webSearch --json-only --output official-docs/search-results/NN_web.json
+   python3 {skillDir}/scripts/trusted_search.py "<用户主题相关的检索词>" --search-channel webSearch --json-only --run "$RUN" --output official-docs/search-results/NN_web.json
    ```
    返回真实互联网网页正文段落＋源网址（可溯源到原段）；联网路材料自动标 `非官方来源`、带 `数据权威性`，报告自动打「非官方来源」徽标。
 2. **阶段三（宿主 WebSearch）**：阶段二零结果、只覆盖相反方向、或核心事实仍无支撑时，用宿主自带 WebSearch 检索（用户主题＋定向变体），把原始结果按契约落 JSON（`{"query": "...", "results": [{"title","url","content","published_at","source"}]}`，无摘录的条目会被丢弃），然后转换合并：
    ```bash
-   python3 {skillDir}/scripts/websearch_convert.py official-docs/search-results/NN_websearch_raw.json -o official-docs/search-results/NN_websearch.json
-   python3 {skillDir}/scripts/merge_search_results.py      --input official-docs/search-results/NN_政策.json --search-key "政策依据路"      --input official-docs/search-results/NN_数据.json --search-key "数据支撑路"      --input official-docs/search-results/NN_web.json --search-key "公开资料补充"      --input official-docs/search-results/NN_websearch.json --search-key "公开资料补充"      --output official-docs/search-results/merged.json
+   python3 {skillDir}/scripts/websearch_convert.py --run "$RUN" official-docs/search-results/NN_websearch_raw.json -o official-docs/search-results/NN_websearch.json
+   python3 {skillDir}/scripts/merge_search_results.py --run "$RUN" --input official-docs/search-results/NN_政策.json --search-key "政策依据路" --input official-docs/search-results/NN_数据.json --search-key "数据支撑路" --input official-docs/search-results/NN_web.json --search-key "公开资料补充" --input official-docs/search-results/NN_websearch.json --search-key "公开资料补充" --output official-docs/search-results/merged.json
    ```
    **阶段二产物 `NN_web.json` 必须一并传给 merge**（没有阶段三产物时只传库内路＋阶段二路）——漏传会导致联网路材料不进材料池与报告。
 3. **使用纪律**：
@@ -75,7 +76,7 @@ python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值
 
 ## Step 4 提纲版溯源核验报告（执行过检索时必做）
 
-把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.2 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
+把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.9 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
 
 **运行目录（1.7.0 起）**：报告管线把中间产物与报告写在会话工作区的独立运行目录，**不得写进 skill 安装目录**（脚本会直接拒绝）。**检索产物落点（1.7.6 起变更）**：`trusted_search.py -o` 的相对路径基准是 `--run` 目录，**不传 `--run` 则用当前工作目录**；旧版默认写 skill 安装目录的 `official-docs/search-results/`，该行为已取消：
 

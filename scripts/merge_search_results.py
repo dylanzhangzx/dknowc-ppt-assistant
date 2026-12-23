@@ -256,7 +256,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="多路检索结果合并（可信/深度混合 → 渲染器统一形态）")
     parser.add_argument("--input", action="append", required=True, help="输入 JSON（可多次传入，每路一个）")
     parser.add_argument("--search-key", action="append", help="对应 --input 路次的搜索条件分组标签（可多次，缺省自动）")
-    parser.add_argument("--output", "-o", help="输出文件名，默认 official-docs/search-results/merged_all.json")
+    parser.add_argument("--output", "-o", help="输出文件名；必须落在 --run 目录内（无 --run 时＝当前工作目录），默认 merged_all.json")
+    parser.add_argument("--run", help="会话运行目录（--output / 相对 --input 的基准；不传则用当前工作目录）")
     args = parser.parse_args()
 
     if args.search_key and len(args.search_key) != len(args.input):
@@ -271,7 +272,14 @@ def main() -> None:
     for _ri, (input_path_str, key) in enumerate(zip(args.input, keys)):
         raw_path = Path(input_path_str).expanduser()
         if not raw_path.is_absolute():
-            raw_path = (SEARCH_RESULTS_DIR / raw_path.name).resolve()
+            # 1.0.8：先按运行目录（--run 或 cwd）找，再退回旧位置 official-docs/search-results/
+            _base = Path(args.run).expanduser().resolve() if getattr(args, "run", None) else Path.cwd().resolve()
+            for _cand in ((_base / raw_path.name).resolve(), (SEARCH_RESULTS_DIR / raw_path.name).resolve()):
+                if _cand.is_file():
+                    raw_path = _cand
+                    break
+            else:
+                raw_path = (_base / raw_path.name).resolve()
         if not raw_path.is_file():
             raise SystemExit(f"错误：输入文件不存在: {raw_path}")
         before = len(articles)
@@ -518,14 +526,21 @@ def main() -> None:
         pf_seen.add(pf_key)
         pf_out.append(p)
 
+    # 1.0.8（S9 输出路径收敛）：允许根＝--run 目录（缺省 cwd）；越界 exit 2、不建目录不写文件
     out_name = args.output or "merged_all.json"
+    _allowed = Path(args.run).expanduser().resolve() if getattr(args, "run", None) else Path.cwd().resolve()
     out = Path(out_name).expanduser()
-    if not out.is_absolute():
-        out = (SEARCH_RESULTS_DIR / out.name).resolve()
+    out = out.resolve() if out.is_absolute() else (_allowed / out).resolve()
     try:
-        out.relative_to(SEARCH_RESULTS_DIR.resolve())
+        out.relative_to(SKILL_ROOT.resolve())
     except ValueError:
-        raise SystemExit(f"错误：输出文件必须位于 {SEARCH_RESULTS_DIR}") from None
+        pass
+    else:
+        raise SystemExit(f"错误：输出不能写入 Skill 安装目录：{out}")
+    try:
+        out.relative_to(_allowed)
+    except ValueError:
+        raise SystemExit(f"错误：--output 必须落在运行目录内（{_allowed}），不能写到 run 目录之外：{out}") from None
 
     result = {
         "search_meta": {"merged": True, "input_routes": len(args.input), "merged_from": [str(Path(x).name) for x in args.input]},

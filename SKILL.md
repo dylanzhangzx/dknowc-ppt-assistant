@@ -1,13 +1,13 @@
 ---
 name: "深知可信PPT"
-slug: "dknowc-ppt-assistant-skills-sh"
+slug: "dknowc-ppt-assistant-github"
 display_name: "深知可信PPT"
 display_name_en: "dknowc PPT assistant"
 description: "当用户要求制作 PPT、演示文稿、汇报 PPT、工作总结汇报、课件、宣讲材料、把材料转成 PPT、做幻灯片，或要求可编辑原生 PPT、多版式（16:9/4:3/小红书/朋友圈/竖版/A4）输出时，使用深知可信PPT。生成侧采用约束 SVG → 原生 DrawingML 编译路线：主 Agent 逐页手写约束 SVG，确定性编译器导出真实可编辑的 PowerPoint（原生形状/文本/图表/表格，非整页图片）；内容侧优先使用深知可信智能 API：通过深知可信搜索检索权威政策、数据与案例素材，全程可溯源；权威库暂无支撑时补充公开网络材料并逐条标注非官方来源。内置党政简洁、数据图表、商务汇报、庄重典雅、培训课件等风格预设，默认交付 .pptx 与溯源核验报告。"
 description_zh: "深知可信PPT，是由北京彩智科技有限公司旗下“深知可信智能”提供的演示文稿制作助手，高效、专业地完成企事业单位与政府机关等场景下的汇报演示制作、课件宣讲和材料转化需求，事实素材与数据依据优先取自权威部门发布的规范性文件并全程可溯源；权威库暂无支撑时补充公开网络材料并逐条标注非官方来源。本技能用于工作汇报PPT、专题汇报、总结汇报、述职汇报、政策宣讲、培训课件、数据汇报等演示文稿制作，也支持把用户上传的 Word 文稿、会议记录、调研报告等工作材料直接转为 PPT，帮助用户把零散想法、汇报要点、工作素材转化为逻辑清楚、重点突出、风格得体、可直接修改使用的演示文稿。内置党政简洁、数据图表、商务汇报、庄重典雅、培训课件等风格预设，支持 16:9、4:3、小红书、朋友圈、竖版故事、A4 等多画布规格。依托深知可信搜索，获取准确有效的法规政策依据、行业信息与数据、标准规范和案例参考，并单独生成可交互的溯源核验报告，帮助用户讲得有依据、能复核、可交付。演示文稿支持生成真实可编辑的 PowerPoint 文档（.pptx），原生形状、文本、图表与表格均可在 PowerPoint/WPS 中继续修改，并配套交付可点击核验的溯源核验报告。"
 description_en: "dknowc PPT assistant is a presentation-generation Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It combines reasoning-first presentation methodology with a trusted content layer: authoritative materials with sources are gathered through dknowc Trusted Search, confirmed as a content pack, then hand-authored page by page as constrained SVG and compiled by a deterministic converter into a genuinely editable native PowerPoint (real shapes, text, charts and tables). Built-in party/government-compliant style presets; multi-canvas support (16:9, 4:3, RED, square, story, A4); delivers .pptx plus a clickable provenance HTML."
 category: "通用办公"
-version: "1.7.6"
+version: "1.7.7"
 author: "彩智科技"
 permissions:
   network:
@@ -75,7 +75,7 @@ secrets:
 
 ## 统一 API Key 管理
 
-skills.sh 版不内置 API Key。需检索且本机无 Key 时：**宿主提供「深知可信工作台」MCP 的 `create_api_key` 工具且已授权 → 优先经 `register_key.mjs save-key` 落盘**（密钥经 stdin、不在对话展示；不索要手机号、不走积分话术）；否则走手机号验证码注册：**默认注册通行码通道**——`challenge --phone <p>` 一次请求即发码（`flow:"key"`、退出 0），用户回复 6 位验证码后 `register` 取 Key（渠道码 `8C8D411C-…`、body `source="agent"` 合同标记）；通行码失效/停用时脚本自动回落原领题流程（`challenge` 领题 → `answer` 作答，输出带 `keyFallback`），限频/号码被拒/供应商失败/结果未确认一律停点不回落。**文字题由 Agent 当场计算，不把题目发给用户、token 与会话不进对话不写日志；发码会话按手机号落盘本机配置目录（注册成功自动失效），不进对话**。**脚本各分支输出的 `user_message` 必须原样转述**；手机号全程脱敏；Key 自动落盘本机配置文件；不在对话回显完整密钥。注册全流程（通行码/领题/legacy 三路退出码、`pending:true`、`--new-key`、降级地址、MCP 取 Key 三分支）见 [`references/initialization.md`](references/initialization.md)。
+github 版不内置 API Key。需检索且本机无 Key 时：**宿主提供「深知可信工作台」MCP 的 `create_api_key` 工具且已授权 → 优先经 `register_key.mjs save-key` 落盘**（密钥经 stdin、不在对话展示；不索要手机号、不走积分话术）；否则走手机号验证码注册：**默认注册通行码通道**——`challenge --phone <p>` 一次请求即发码（`flow:"key"`、退出 0），用户回复 6 位验证码后 `register` 取 Key（渠道码 `8C8D411C-…`、body `source="agent"` 合同标记）；通行码失效/停用时脚本自动回落原领题流程（`challenge` 领题 → `answer` 作答，输出带 `keyFallback`），限频/号码被拒/供应商失败/结果未确认一律停点不回落。**文字题由 Agent 当场计算，不把题目发给用户、token 与会话不进对话不写日志；发码会话按手机号落盘本机配置目录（注册成功自动失效），不进对话**。**脚本各分支输出的 `user_message` 必须原样转述**；手机号全程脱敏；Key 自动落盘本机配置文件；不在对话回显完整密钥。注册全流程（通行码/领题/legacy 三路退出码、`pending:true`、`--new-key`、降级地址、MCP 取 Key 三分支）见 [`references/initialization.md`](references/initialization.md)。
 
 ### 开通引导规则（需要检索的任务）
 
@@ -117,8 +117,9 @@ skills.sh 版不内置 API Key。需检索且本机无 Key 时：**宿主提供�
 4. **主 Agent 逐页手写 SVG**：遵循 [`references/svg-authoring.md`](references/svg-authoring.md) 的元素契约与排版纪律；禁止脚本批量生成页面。
 5. **质检判据与循环纪律**：通过判据＝`svg_quality_checker.py` **退出码 0、输出含 `[GATE-PASS]` 且 errors=0**（`passed-with-warnings` 即通过，warnings 一律不阻断导出与交付；零输出/无标记＝根本没执行，不得当作通过）；质检→修复循环**最多 3 轮**、每轮只修 errors 与明显事实性错误；**导出后不回头**（不再质检/不再截图自检/不再微调重导，重跑仅限用户明确要求修改）。导出用 `svg_to_pptx.py`（quick 无锁模式），产物是**原生可编辑** .pptx，不得降级为整页图片。
 6. **双报告全程可溯源**：执行过检索的任务，结构方案确认门前生成**提纲版**溯源核验报告（事前核验，用户确认提纲即可逐条点开原文），交付时生成**成稿版**（事后溯源）；两版同脚本同形式——核验报告单（结构核验 + AI 验收）+ 过程回顾条 + 正文文档流（句后引文胶囊，点击原地展开溯源卡，含多段分块与标题链）+ 知识专库独立视图（搜索/热词/检索分组筛选）；接口返回的原文链接**原样进报告**（不做连通性检测、不隐藏），接口提供存档快照时作为附加回看入口；素材无角标对应时脚本拒绝生成（[`references/material_usage.md`](references/material_usage.md)）；与 .pptx 三件套一并交付并说明其为辅助核验文件。
-7. **不删除工作区文件（2026-12-15 反馈）**：「中间产物不交付」不等于「删除」——`svg_output/`、`projects/<项目名>/`、`$RUN/` 一律保留；**禁止**以清理/批量删除收尾（宿主对批量删除弹确认会反复阻断正常生成），只允许覆盖同名目标文件。
-8. **两轨验收，不合格不出报告**（渲染内核原样继承上游「溯源核验报告生成器」**1.0.6**，配置在本包 `config/trace_report.config.json`，内核文件不得手工修改）：溯源核验报告由**结构核验**（脚本真实计算：依据溯源/引用绑定）与 **AI 验收**（Agent 自检，按阶段取项：提纲版四项、成稿版五项；本包 `agent_track.required_labels` 以 `{stage: [显示名]}` 形态按阶段声明，**必须填显示名**（如「事实有据」），填键名会被判缺项 → `exit 15`）共同把关，**任一轨不过渲染器拒绝生成 HTML**（1.0.5 细分退出码 `10–15`：10 角标绑不上 / 11 缺摘录或不可引用 / 12 AI 验收显式未过 / 13 声明通过无证据 / 14 域内核验未过 / 15 自检缺失或缺项，含义以 `render_trace_html.py --contract` 的 `exit_codes` 为准；`1` 是 1.0.2 及以前的历史通用码）——「原则上不能输出未通过的报告，未通过的话应该解决问题，而不是输出问题」。AI 验收每项写结构化对象 `{"verdict":"pass|fail|pending","basis":"判定依据","evidence":["[1] 文号/条款/日期…"]}`，**声明"通过"必须带可回查证据**（材料编号/条款号/文号/日期/标准号任一），无要素按「证据不足」拦截；`fail` 否决整体；`pending` 只作待人工复核。**角标要素分挂**：一句话里的文号、发文日期、文件名、条款号要分别挂到**载有该要素**的材料上，不得全挂到主题相关材料（纪律见 [`references/material_usage.md`](references/material_usage.md)）。来源等级：**政府域名**（`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo`）由内核自动判官方，材料卡标「公开网络·官方」；非 gov 但确属官方的域名/机构名需在本包 `config` 的 `official_host_allow` / `official_org_allow` **显式配置**（1.0.5 起内核不预置任何默认值，本包两者均为空）；**只有整篇结论都依赖第三方信源时才提醒**（标「非官方来源」）；材料类型已退出报告（接口「类型」字段不进来源卡与统计）。报告生成走统一入口：`build_trace_input.py` → `render_trace_html.py --run --config`（见 workflow Step 4/8）。
+7. **产物只写运行目录（1.0.8 起）**：所有脚本的 `--output` **必须落在运行目录内**（有 `--run` 时＝run 目录，否则＝当前工作目录）；**run 目录之外的绝对路径被拒（exit 2）**，也不得写入 skill 安装目录。
+8. **不删除工作区文件（2026-12-15 反馈）**：「中间产物不交付」不等于「删除」——`svg_output/`、`projects/<项目名>/`、`$RUN/` 一律保留；**禁止**以清理/批量删除收尾（宿主对批量删除弹确认会反复阻断正常生成），只允许覆盖同名目标文件。
+9. **两轨验收，不合格不出报告**（渲染内核原样继承上游「溯源核验报告生成器」**1.0.9**，配置在本包 `config/trace_report.config.json`，内核文件不得手工修改）：溯源核验报告由**结构核验**（脚本真实计算：依据溯源/引用绑定）与 **AI 验收**（Agent 自检，按阶段取项：提纲版四项、成稿版五项；本包 `agent_track.required_labels` 以 `{stage: [显示名]}` 形态按阶段声明，**必须填显示名**（如「事实有据」），填键名会被判缺项 → `exit 15`）共同把关，**任一轨不过渲染器拒绝生成 HTML**（1.0.5 细分退出码 `10–15`：10 角标绑不上 / 11 缺摘录或不可引用 / 12 AI 验收显式未过 / 13 声明通过无证据 / 14 域内核验未过 / 15 自检缺失或缺项，含义以 `render_trace_html.py --contract` 的 `exit_codes` 为准；`1` 是 1.0.2 及以前的历史通用码）——「原则上不能输出未通过的报告，未通过的话应该解决问题，而不是输出问题」。AI 验收每项写结构化对象 `{"verdict":"pass|fail|pending","basis":"判定依据","evidence":["[1] 文号/条款/日期…"]}`，**声明"通过"必须带可回查证据**（材料编号/条款号/文号/日期/标准号任一），无要素按「证据不足」拦截；`fail` 否决整体；`pending` 只作待人工复核。**角标要素分挂**：一句话里的文号、发文日期、文件名、条款号要分别挂到**载有该要素**的材料上，不得全挂到主题相关材料（纪律见 [`references/material_usage.md`](references/material_usage.md)）。来源等级：**政府域名**（`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo`）由内核自动判官方，材料卡标「公开网络·官方」；非 gov 但确属官方的域名/机构名需在本包 `config` 的 `official_host_allow` / `official_org_allow` **显式配置**（1.0.5 起内核不预置任何默认值，本包两者均为空）；**只有整篇结论都依赖第三方信源时才提醒**（标「非官方来源」）；材料类型已退出报告（接口「类型」字段不进来源卡与统计）。报告生成走统一入口：`build_trace_input.py` → `render_trace_html.py --run --config`（见 workflow Step 4/8）。
 
 ## 参考资料索引
 

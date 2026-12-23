@@ -58,7 +58,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="深知可信PPT：检索/merge 产物 → 通用 JSON")
     parser.add_argument("source_json", help="检索/merge 产物（content.data.检索文章 或顶层 检索文章）")
     parser.add_argument("--run", help="本次运行的独立目录（相对路径基准；必须在 Skill 目录之外）")
-    parser.add_argument("--output", help="输出通用 JSON 文件名；相对名落 --run 目录（默认 input.json）")
+    parser.add_argument("--output", help="输出通用 JSON 文件名；必须落在 --run 目录内（无 --run 时＝当前工作目录）；默认 input.json")
     parser.add_argument("--answer-file", help="最终答案文件（.txt/.md，关键结论带 [n] 角标）")
     parser.add_argument("--answer", help="最终答案文本（文件优先）")
     parser.add_argument("--question", help="用户原始问题")
@@ -153,18 +153,23 @@ def main() -> int:
         payload["verifyRecord"] = verify_record
     carry_runtime_meta(payload, source_meta)
 
+    # 1.0.8（S9 输出路径收敛）：--output 必须落在「允许根」内 —— 有 --run 时＝run 目录；
+    # 无 --run 时＝当前工作目录。相对/绝对/软链一律 resolve() 后校验，越界 exit 2 且不建目录、不写文件。
     raw_output = Path(args.output or "input.json").expanduser()
+    allowed_root = run_dir if run_dir is not None else Path.cwd().resolve()
     if raw_output.is_absolute():
         output = raw_output.resolve()
-    elif run_dir is not None:
-        output = (run_dir / raw_output).resolve()
     else:
-        print("错误：相对 --output 必须同时用 --run 指定运行目录", file=sys.stderr)
-        return 2
+        output = (allowed_root / raw_output).resolve()
     if output.suffix.lower() != ".json":
         output = output.with_suffix(".json")
     if output == SKILL_ROOT or is_within(output, SKILL_ROOT):
         print(f"错误：产物不能写入 Skill 安装目录：{output}", file=sys.stderr)
+        return 2
+    try:
+        output.relative_to(allowed_root.resolve())
+    except ValueError:
+        print(f"错误：--output 必须落在运行目录内（{allowed_root}），不能写到 run 目录之外：{output}", file=sys.stderr)
         return 2
 
     output.parent.mkdir(parents=True, exist_ok=True)

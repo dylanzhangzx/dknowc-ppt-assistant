@@ -14,11 +14,17 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 Title:
 
-v1.7.6 - GitHub public release
+v1.7.7 - GitHub public release
 
 Body:
 
 This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.7.7):
+
+- **Rendering kernel upgraded to 1.0.9**: self-check evidence that cites question-set-outside `[n]` ids (and matches no material) is now rejected (`exit 13`, `evidence_missing`); previously a trailing 「第一条」/文号 could smuggle it through. Kernel 1.0.9 is byte-identical to the upstream release (5/5 scripts, no local forks).
+- **Stricter output-path containment (S9)**: every `--output` must stay inside the run directory (`--run`, or current working directory when omitted); paths escaping it are rejected with `exit 2` and no file is created.
+- **Unified channel content**: public channel content now follows one master baseline (descriptions, README, changelog); only identity fields and documented hard limits remain channel-specific. The GitHub channel is now named `github`.
 
 Highlights (v1.7.6):
 

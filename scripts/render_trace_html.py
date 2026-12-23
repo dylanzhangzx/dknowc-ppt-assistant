@@ -48,7 +48,7 @@ import trust_digest  # 核验记录指纹（1.0.1，--verify-file 的失效检�
 # 1.0.4 契约出口（G1）：机器可读的版本/码表/阶段/labels 形态/脚本 SHA
 #    —— 纯只读，不改任何渲染或判定行为；`--contract` 输出 JSON 后直接退出。
 # ============================================================
-KERNEL_VERSION = "1.0.7"
+KERNEL_VERSION = "1.0.9"
 CONFIG_SCHEMA_VERSION = "1"
 KERNEL_SCRIPTS = (
     "render_trace_html.py",
@@ -275,7 +275,7 @@ def _safe_input_path(value: str, allowed_suffixes: set,
 
 def _safe_output_path(value: Optional[str], allowed_suffixes: set, default_suffix: str,
                       run_dir: Optional[Path]) -> Path:
-    """产物只写会话工作区的 run 目录，拒绝写回 Skill 安装目录。"""
+    """产物只写会话工作区的 run 目录（1.0.8：相对/绝对路径都必须落在允许根内，逃逸拒绝）。"""
     if value and not Path(value).expanduser().is_absolute() and run_dir is None:
         raise RunPathError("相对 --output 必须同时用 --run 指定运行目录")
     return resolve_output_path(value, run_dir, allowed_suffixes, default_suffix,
@@ -876,15 +876,23 @@ def has_checkable_element(text: Any, valid_ids: Optional[Iterable[str]] = None) 
 
     1.0.3：给出 valid_ids 时，`[n]` 只有在 n 属于本次材料集合时才算要素——
     裸角标（含材料集合里不存在的编号）不再能单独充当证据。
+    1.0.9：给出 valid_ids 且证据里出现 `[n]` 时，**必须至少一个命中**本次材料集合；
+    出现集合外编号（且无一命中）即判不可回查，不再降级用「第X条/文号/日期」等其他要素放行。
     """
     value = str(text or "")
     allowed = None if valid_ids is None else {str(v) for v in valid_ids}
+    cited = re.findall(r"\[(\d+)\]", value)
+    # 1.0.9（收编税务 1.0.13 / 自检证据编号越界）：给 valid_ids 时，证据里只要出现 [n]，就必须至少一个
+    # 命中本次材料集合；不能因为同一串里还写了「第X条」等其它要素就放行——否则
+    # 「[9999] 人工不存在材料 第一条」这种指向不存在材料的伪造证据会被当作可回查证据。
+    if allowed is not None and cited and not any(cid in allowed for cid in cited):
+        return False
     for index, pattern in enumerate(CHECKABLE_PATTERNS):
         if not pattern.search(value):
             continue
         if index == 0 and allowed is not None:
             # 首条即 [n]：必须命中真实材料编号
-            if any(cid in allowed for cid in re.findall(r"\[(\d+)\]", value)):
+            if any(cid in allowed for cid in cited):
                 return True
             continue
         return True
@@ -3720,7 +3728,7 @@ def main() -> None:
     parser.add_argument("input_json", nargs="?", help="通用 JSON（materials 数组 + answer）。接口/merge 产物请先用 build_report_input.py 转换")
     parser.add_argument("--contract", action="store_true", help="输出机器可读契约 JSON（版本/退出码表/阶段支持/required_labels 形态/5 脚本 SHA/config schema）后退出，不渲染报告")
     parser.add_argument("--run", help="本次运行的独立目录（必须在 Skill 安装目录之外；相对产物落在该目录）")
-    parser.add_argument("--output", help="输出 HTML 文件名；相对名落在 --run 目录，绝对路径也必须在 Skill 目录之外。内部重跑直接覆盖同名文件（交付版本编号由 deliver_outputs 在用户目录处理）")
+    parser.add_argument("--output", help="输出 HTML 文件名；**必须落在 --run 目录内**（未给 --run 时须落在当前工作目录内），越出允许根的相对/绝对路径一律拒绝（1.0.8）。内部重跑直接覆盖同名文件（交付版本编号由 deliver_outputs 在用户目录处理）")
     parser.add_argument("--config", help="业务 Skill 配置 JSON（品牌/通道/自检标签/双版/图表/域内核验）；不传用通用默认值")
     parser.add_argument("--title", default=None, help="页面标题；不传用配置的 default_page_title")
     parser.add_argument("--answer-file", help="最终答案文件（关键结论带 [1][2] 角标）。复杂任务综合后必须传入，确保 HTML 展示的答案与交付一致。")

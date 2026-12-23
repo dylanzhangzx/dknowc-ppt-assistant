@@ -29,8 +29,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
-from run_paths import (RunPathError, SKILL_ROOT, is_within, resolve_input_path,
-                       resolve_run_dir)
+from run_paths import (RunPathError, SKILL_ROOT, resolve_input_path,
+                       resolve_output_path, resolve_run_dir)
 
 
 def first_str(*values: Any) -> str:
@@ -315,20 +315,17 @@ def main() -> int:
     if args.stage:
         payload["stage"] = args.stage
 
-    # 中间产物允许覆盖同名（每次重新生成 input.json），不做 _v2 另存
+    # 中间产物允许覆盖同名（每次重新生成 input.json），不做 _v2 另存。
+    # 1.0.8（S9）：输出路径统一走 run_paths.resolve_output_path——必须落在 run 目录内
+    # （无 --run 时落在当前目录内），逃逸拒绝；此前本文件自带一份解析，与渲染器同型可逃逸。
     output_name = args.output or "input.json"
-    raw_output = Path(output_name).expanduser()
-    if raw_output.is_absolute():
-        output = raw_output.resolve()
-    elif run_dir is not None:
-        output = (run_dir / raw_output).resolve()
-    else:
+    if run_dir is None and not Path(output_name).expanduser().is_absolute():
         print("错误：相对 --output 必须同时用 --run 指定运行目录", file=sys.stderr)
         return 2
-    if output.suffix.lower() != ".json":
-        output = output.with_suffix(".json")
-    if output == SKILL_ROOT or is_within(output, SKILL_ROOT):
-        print(f"错误：产物不能写入 Skill 安装目录：{output}", file=sys.stderr)
+    try:
+        output = resolve_output_path(output_name, run_dir, {".json"}, ".json", "input.json")
+    except RunPathError as exc:
+        print(f"错误：{exc}", file=sys.stderr)
         return 2
 
     output.parent.mkdir(parents=True, exist_ok=True)
