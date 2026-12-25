@@ -1237,6 +1237,9 @@ class SVGQualityChecker:
                 # 只产 WARN（软性），不改生成逻辑、不阻断导出；阈值刻意保守，避免误报成噪音。
                 self._check_layout_density(root, result)
 
+                # 4c. 通用画布越界校验（2026-12-24 反馈 0570：普通矩形/圆形/线等越出 viewBox → error 阻断）
+                self._check_canvas_shape_bounds(root, result)
+
                 # 5. Check text wrapping methods
                 self._check_text_elements(content, root, result)
 
@@ -1646,6 +1649,110 @@ class SVGQualityChecker:
             'files': sorted(filenames),
             'max_frame_share': round(max(frame_shares), 4) if frame_shares else 0.0,
         }
+
+    # ---- 2026-12-24 反馈 0570：通用画布越界校验（普通图形元素；此前只校验 text 与 data-pptx-bounds 模块） ----
+    _CANVAS_BOUNDS_SHAPE_TAGS = frozenset({
+        'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'image',
+    })
+    _CANVAS_BOUNDS_SKIP_ANCESTORS = frozenset({
+        'defs', 'clipPath', 'mask', 'pattern', 'symbol', 'marker',
+        'linearGradient', 'radialGradient', 'filter', 'title', 'desc',
+    })
+
+    def _check_canvas_shape_bounds(self, root, result: Dict) -> None:
+        """通用画布越界校验（反馈 0570）：普通图形元素越出 root viewBox → error（>5% 溢出）/ WARN（≤5%）。
+
+        - 覆盖 rect / circle / ellipse / line / polyline / polygon / image；
+        - 应用元素与祖先 transform（复用 `_transformed_rect_bounds`）；
+        - text 已由 `_check_text_bounds` / `_record_canvas_text_overflow` 覆盖（此处跳过）；
+        - 带 `data-pptx-bounds` 的模块由 `_check_module_bounds_contract` 覆盖；
+        - `defs` / clipPath / mask / gradient / filter 等定义内的元素不渲染，跳过。
+        阈值沿用模块越界口径：容差 1px；溢出比例 > 5% → error，其余 → warning。
+        """
+        viewbox = _parse_viewbox_values(root.get('viewBox') or '')
+        if viewbox is None:
+            return
+        canvas = (viewbox[0], viewbox[1], viewbox[0] + viewbox[2], viewbox[1] + viewbox[3])
+        parent_by_id = {id(child): parent for parent in root.iter() for child in list(parent)}
+
+        def _num(el, name, default=None):
+            raw = el.get(name)
+            if raw is None:
+                return default
+            text = str(raw).strip()
+            if text.endswith('px'):
+                text = text[:-2].strip()
+            if not text or '%' in text:
+                return None
+            try:
+                return float(text)
+            except ValueError:
+                return None
+
+        for el in root.iter():
+            tag = _local_name(el)
+            if tag not in self._CANVAS_BOUNDS_SHAPE_TAGS:
+                continue
+            parent = parent_by_id.get(id(el))
+            skip = False
+            while parent is not None:
+                if _local_name(parent) in self._CANVAS_BOUNDS_SKIP_ANCESTORS:
+                    skip = True
+                    break
+                parent = parent_by_id.get(id(parent))
+            if skip:
+                continue
+
+            if tag in ('rect', 'image'):
+                x = _num(el, 'x', 0.0); y = _num(el, 'y', 0.0)
+                w = _num(el, 'width'); h = _num(el, 'height')
+                if None in (x, y, w, h) or w <= 0 or h <= 0:
+                    continue
+                local = (x, y, w, h)
+            elif tag == 'circle':
+                cx = _num(el, 'cx', 0.0); cy = _num(el, 'cy', 0.0); r = _num(el, 'r')
+                if None in (cx, cy, r) or r <= 0:
+                    continue
+                local = (cx - r, cy - r, 2 * r, 2 * r)
+            elif tag == 'ellipse':
+                cx = _num(el, 'cx', 0.0); cy = _num(el, 'cy', 0.0)
+                rx = _num(el, 'rx'); ry = _num(el, 'ry')
+                if None in (cx, cy, rx, ry) or rx <= 0 or ry <= 0:
+                    continue
+                local = (cx - rx, cy - ry, 2 * rx, 2 * ry)
+            elif tag == 'line':
+                x1 = _num(el, 'x1', 0.0); y1 = _num(el, 'y1', 0.0)
+                x2 = _num(el, 'x2', 0.0); y2 = _num(el, 'y2', 0.0)
+                if None in (x1, y1, x2, y2):
+                    continue
+                local = (min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1))
+            else:  # polyline / polygon
+                nums = [float(v) for v in re.findall(
+                    r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?', el.get('points') or '')]
+                if len(nums) < 2:
+                    continue
+                xs = nums[0::2]; ys = nums[1::2]
+                local = (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+            transformed = self._transformed_rect_bounds(el, local, parent_by_id)
+            if transformed is None:
+                continue
+            inner = (transformed[0], transformed[1], transformed[2], transformed[3])
+            metrics = self._bounds_overflow_metrics(inner, canvas)
+            if metrics is None:
+                continue
+            axes, horizontal_ratio, vertical_ratio = metrics
+            overflow_ratio = max(horizontal_ratio, vertical_ratio)
+            label = _element_label(el)
+            message = (
+                f'{label} exceeds the root viewBox on the {axes} axis: '
+                f'shape bounds ({inner[0]:.1f}, {inner[1]:.1f})-({inner[2]:.1f}, {inner[3]:.1f}), '
+                f'canvas ({canvas[0]:.0f}, {canvas[1]:.0f})-({canvas[2]:.0f}, {canvas[3]:.0f}), '
+                f'overflow horizontal {horizontal_ratio:.1%}, vertical {vertical_ratio:.1%}; '
+                'move or resize the shape until its coordinates stay inside the viewBox'
+            )
+            bucket = result['errors'] if overflow_ratio > _BOUNDS_OVERFLOW_ERROR_RATIO else result['warnings']
+            bucket.append(message)
 
     def _check_layout_density(self, root, result: Dict) -> None:
         """软性版式校验：文本元素重叠 + 信息密度过高（只 WARN，不进 errors）。

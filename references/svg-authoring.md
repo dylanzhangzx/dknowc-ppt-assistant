@@ -74,8 +74,8 @@
 # 质检（quick 模式：无锁检查；--stage final --json 生成导出所需的正式报告）
 python3 scripts/svg_quality_checker.py projects/<项目名> --quick-generate --stage final --json
 
-# 编译导出（quick 模式）
-uv run --with python-pptx --with XlsxWriter python3 scripts/svg_to_pptx.py projects/<项目名> --quick-generate
+# 编译导出（quick 模式）；缺 python-pptx 时先：python3 -m pip install python-pptx XlsxWriter
+python3 scripts/svg_to_pptx.py projects/<项目名> --quick-generate
 ```
 
 质检 errors（exit 1）必须修复后重新导出；warnings 可评估后放行。导出成功后 `.pptx` 写入项目 `exports/`。

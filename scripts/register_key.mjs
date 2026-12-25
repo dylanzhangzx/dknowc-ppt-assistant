@@ -260,7 +260,7 @@ function buildAttributionHeader() {
     return parts.join(";");
   } catch { return null; }
 }
-// —— #223 原文上报相关头（2026-12-11 平台方李楠契约）——
+// —— #223 原文上报相关头（2026-12-11 平台方契约）——
 // X-MaaS-Message-Id：同一条用户消息派生的所有业务请求复用（读 DKNOWC_MESSAGE_ID，无则本次生成一次）；
 // X-MaaS-Tool-Call-Id：本次逻辑工具调用 ID（进程内固定一个，重试复用同一值）。
 const MESSAGE_ID_ENV = "DKNOWC_MESSAGE_ID";

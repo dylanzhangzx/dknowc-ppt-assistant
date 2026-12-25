@@ -1126,6 +1126,13 @@ Recorded narration:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     legacy_native_objects = '--native-objects' in raw_argv
     args = parser.parse_args(raw_argv)
+    if args.output and Path(args.output).suffix.lower() != '.pptx':
+        print(
+            f"Error: -o/--output 只支持 .pptx 文件（收到 {args.output!r}）；"
+            "本工具只导出 PowerPoint（.pptx），不支持 PDF。请改用 .pptx 输出路径。",
+            file=sys.stderr,
+        )
+        return 2
     if legacy_native_objects:
         print(
             'Warning: --native-objects is deprecated; use '

@@ -46,7 +46,7 @@ BANNED_DEV_SCRIPT_SUFFIXES = ("_tmp.py", "_scratch.py", "_patch.py")
 # 对内人名/内部称呼不随公开包分发（2026-11-25 审核整改：与同源产品检查口径一致）
 BANNED_TERMS: tuple = (
     "徐剑军", "宋紫嫣", "周领权", "金帅澎", "侍纪伟", "李汉文", "曹余健", "惠晓东",
-    "张子玄", "徐总", "Dylan",
+    "张子玄", "徐总", "Dylan", "李楠",
 )
 SELF_FILE_NAME = "check_release.py"
 # 文件引用完整性红线（审核规则库 §4-C10，阻断级；2026-12-10 WorkBuddy 1.7.3 驳回根因）：

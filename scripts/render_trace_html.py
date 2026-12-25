@@ -32,7 +32,8 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
-from run_paths import RunPathError, resolve_input_path, resolve_output_path, resolve_run_dir
+from run_paths import (RunPathError, ensure_utf8_stdio, resolve_input_path, resolve_output_path,
+                       resolve_run_dir)
 import chart_embed  # 图表渲染共享模块（1.0.1，opt-in：传 --charts-json 才画）
 import trust_digest  # 核验记录指纹（1.0.1，--verify-file 的失效检测）
 
@@ -48,7 +49,7 @@ import trust_digest  # 核验记录指纹（1.0.1，--verify-file 的失效检�
 # 1.0.4 契约出口（G1）：机器可读的版本/码表/阶段/labels 形态/脚本 SHA
 #    —— 纯只读，不改任何渲染或判定行为；`--contract` 输出 JSON 后直接退出。
 # ============================================================
-KERNEL_VERSION = "1.0.9"
+KERNEL_VERSION = "1.0.10"
 CONFIG_SCHEMA_VERSION = "1"
 KERNEL_SCRIPTS = (
     "render_trace_html.py",
@@ -1571,6 +1572,112 @@ def render_excerpt_html(text: str) -> str:
     return f'<div class="sc-excerpt rich">{sanitize_table_html(value)}</div>'
 
 
+_CITE_SENT_RE = re.compile(r"[。！？!?；;]+|\n+")
+
+
+def _cite_sentence_bounds(text: str):
+    starts = [0]
+    for m in _CITE_SENT_RE.finditer(text):
+        starts.append(m.end())
+    ends = starts[1:] + [len(text)]
+    return starts, ends
+
+
+def _cite_sentence_idx(starts, ends, start: int) -> int:
+    # 角标经「标点后置」后会落在句号**之后**（…元。[1]），所以按「start 落在本句区间
+    # (starts[i], ends[i]]」归属，边界归前一句；start=0 归第一句。
+    if start <= 0:
+        return 0
+    for i, (s0, e0) in enumerate(zip(starts, ends)):
+        if s0 < start <= e0:
+            return i
+    return len(starts) - 1
+
+
+def _clean_citation_text(x: str, strip_cites: bool = True) -> str:
+    """1.0.10 rev2/rev4：剥掉 Markdown 痕迹——`render_inline_markdown` 已把 **x** 转成
+    <strong>、`code` 转成 <code>；这里先去掉行内标签与实体，再兜底清 **/__/`/链接/
+    表格管道（表格行 → 单元格用「 · 」串联；分隔行 —— | --- | --- 丢弃）。
+    strip_cites=False 时保留 [n]（正文引用句展示用）。"""
+    x = str(x or "")
+    x = re.sub(r"<[^>]{1,300}>", " ", x)
+    x = html.unescape(x)
+    if strip_cites:
+        x = re.sub(r"\[\^?\d+\^?\]", "", x)
+    else:
+        x = re.sub(r"\[\^(\d+)\^?\]", r"[\1]", x)
+    x = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", x)
+    x = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", x)
+    x = re.sub(r"`+([^`]+)`+", r"\1", x)
+    x = re.sub(r"\*\*(.+?)\*\*", r"\1", x)
+    x = re.sub(r"__(.+?)__", r"\1", x)
+    x = re.sub(r"~~(.+?)~~", r"\1", x)
+    x = re.sub(r"\*\*", "", x)
+    x = re.sub(r"^\s*#{1,6}\s*", "", x)
+    x = re.sub(r"^\s*>\s*", "", x)
+    x = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", x)
+    if "|" in x:
+        cells = [c.strip() for c in x.strip().strip("|").split("|")]
+        if cells and all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+            return ""
+        if len(cells) > 1:
+            x = " · ".join(c for c in cells if c)
+    x = re.sub(r"\s+([，。；：、！？])", r"\1", x)
+    return re.sub(r"\s+", " ", x).strip()
+
+
+def citation_snippet(block_text: str, start: int, end: int) -> Dict[str, str]:
+    """1.0.10（反馈-512）：取「被引句 + 上句 + 下句」——供引用弹窗展示原文依据。
+
+    返回 {"p": 上一句, "h": 被引句, "n": 下一句}（都已去掉角标标记与行首列表符）；
+    取不到时返回空串，弹窗退回完整来源卡。
+    """
+    text = str(block_text or "")
+    starts, ends = _cite_sentence_bounds(text)
+    idx = _cite_sentence_idx(starts, ends, start)
+
+    def _clean(x: str) -> str:
+        return _clean_citation_text(x, strip_cites=True)
+
+    hit = _clean(text[starts[idx]:ends[idx]])
+    prev = _clean(text[starts[idx - 1]:ends[idx - 1]]) if idx > 0 else ""
+    nxt = _clean(text[starts[idx + 1]:ends[idx + 1]]) if idx + 1 < len(starts) else ""
+    return {"p": prev, "h": hit or _clean(text), "n": nxt}
+
+
+def citation_claim(block_text: str, start: int, end: int) -> str:
+    """1.0.10 rev4（方案 A）：取「正文引用处」——该 [n] 所在的完整正文句（保留 [n] 角标）。
+
+    与 citation_snippet 同一套切句/清洗逻辑（同一个 match.string），所以正文句与
+    原文被引句一定来自同一次角标匹配。"""
+    text = str(block_text or "")
+    # 「正文引用处」用整句（。！？换行），不在分号/顿号处切——否则点到的是半句话。
+    starts = [0]
+    for m in re.finditer(r"[。！？!?]+|\n+", text):
+        starts.append(m.end())
+    ends = starts[1:] + [len(text)]
+    idx = _cite_sentence_idx(starts, ends, start)
+    seg = text[starts[idx]:ends[idx]]
+    # 标点后置会把 [n] 挪到句号之后（…元。[1]）→ 下一句句首会带上上一句的角标；
+    # 先剥掉句首这类「上个句子的后置角标」，再把本句句尾紧随的角标序列（含 [4][5]）补回。
+    if idx > 0:
+        seg = re.sub(r"^\s*(?:\[\d+\]\s*)+", "", seg)
+    tail = ends[idx]
+    extra = []
+    while True:
+        m = re.match(r"\s*(\[\d+\])", text[tail:])
+        if not m:
+            break
+        extra.append(m.group(1))
+        tail += m.end()
+    claim = _clean_citation_text(seg, strip_cites=False)
+    if extra and claim:
+        claim = claim + "".join(extra)
+    if claim and text[start:end] not in claim:
+        claim = claim + text[start:end]
+    return claim or _clean_citation_text(text, strip_cites=False)[:300]
+
+
 def parse_answer_blocks(answer: str, valid_ids: set, chip_map: Optional[Dict[str, str]] = None,
                          strip_cites: bool = False) -> Tuple[List[Dict[str, Any]], set]:
     """把正文 Markdown 解析为结构化块；同时收集全部角标。
@@ -1660,8 +1767,22 @@ def parse_answer_blocks(answer: str, valid_ids: set, chip_map: Optional[Dict[str
             if cid in chip_map:
                 # 行内只保留一个可点击的引用编号；点编号弹出该来源的引用卡，
                 # 完整摘录统一放知识专库，不再在正文里塞标题胶囊和全部段落。
+                # 1.0.10（反馈-512）：把「被引句 + 上下句」挂在角标上，弹窗只展示这几句并高亮被引句
+                # 1.0.10 rev2：match.string 才是实际被搜索的文本（render_inline_markdown 已把
+                # **加粗** 转成 <strong> 等；表格里是**单个单元格**）——用它切句，坐标才准，
+                # 不会把 Markdown 语法/表格管道带进弹窗，也不会错位到上一句。
+                _snip = citation_snippet(match.string if match.string is not None else block_text,
+                                         match.start(), match.end())
+                _snip_attr = ""
+                if _snip.get("h"):
+                    _snip_attr = f' data-snip="{esc(json.dumps(_snip, ensure_ascii=False))}"'
+                # 1.0.10 rev4（方案 A）：把「正文引用处」整句（含 [n]）挂 data-claim，
+                # 弹窗顶部先展示它，再展示原文依据——正文句 ↔ 原文句一眼对应。
+                _claim = citation_claim(match.string if match.string is not None else block_text,
+                                        match.start(), match.end())
+                _claim_attr = f' data-claim="{esc(_claim)}"' if _claim else ""
                 return (f'<sup class="cite"><a class="cite-link" href="#src-{esc(cid)}" '
-                        f'data-cite="{esc(cid)}" title="查看引用依据 [{esc(cid)}]">[{esc(cid)}]</a></sup>')
+                        f'data-cite="{esc(cid)}"{_snip_attr}{_claim_attr} title="查看引用依据 [{esc(cid)}]">[{esc(cid)}]</a></sup>')
             # 未绑定角标（无对应材料）：红色数字警示，绝不按位置猜测
             return f'<sup class="cite unresolved" data-cite="{esc(cid)}" title="核验依据 [{esc(cid)}?]">{esc(cid)}?</sup>'
 
@@ -2176,6 +2297,11 @@ def render_segments(source: Dict[str, Any]) -> str:
 
 
 def render_source_card(source: Dict[str, str], for_print: bool = False) -> str:
+    """来源卡（知识专库 / 打印附录共用）。
+
+    1.0.10 rev3：按体验反馈**回退** 反馈-513/526 的专库折叠与未引用短摘——
+    恢复 1.0.9 默认展示：已引用卡摘录默认全展开、未引用材料全量段落、未引用区默认 open。
+    """
     if not source.get("used", True):
         # 未引用召回材料：不标"已核验"（未进入正文核验流程），只标可否查看
         vk = ('<span class="sc-vk" style="color:var(--muted)">可查看全文</span>' if source.get("has_link")
@@ -2284,31 +2410,54 @@ def render_process_bar(stats: Dict[str, Any], verification: Dict[str, Any]) -> s
     elif rn.get("facts") is not None:
         rn_bits = f"研究资料 {rn['facts']} 项事实 · {rn.get('calibers', 0)} 项口径 ｜ "
 
+    # 1.0.10（反馈-511）：四步都可展开（原只有第 1 步可点）；表头带总体状态 + 「查看检索记录」入口
+    verdict_cls = "ok" if ov["passed"] else "bad"
+    verdict_text = "已核验" if ov["passed"] else "核验未通过"
+    rn_line = (f'<div class="pd-row"><b>研究资料</b><span>{rn_bits}</span></div>'
+               if rn_bits else "")
+    det1 = detail_rows
+    det2 = (f'<div class="pd-row"><b>来源文章入库</b><span>共 {stats["n_materials"]} 篇 · 正文采用 {stats["used_count"]} 篇'
+            f' · 召回未采用 {stats["unused_count"]} 篇</span></div>{rn_line}')
+    _tr = tr or {}
+    det3 = (f'<div class="pd-row"><b>依据溯源</b><span>{_tr.get("passed", 0)}/{_tr.get("total", 0)} 条可比对'
+            f' · 不可引用 {len(_tr.get("uncitable") or [])} 条 · 缺摘录 {len(_tr.get("missing_excerpts") or [])} 条'
+            f' · 缺原文/快照 {len(_tr.get("missing_links") or [])} 条</span></div>')
+    _sc = verification.get("self_check") or {}
+    _reason = "；".join(ov.get("reasons") or []) or "无阻断原因"
+    det4 = (f'<div class="pd-row"><b>核验结论</b><span>{esc(verdict_text)} · AI 验收 {_sc.get("passed", 0)}/{_sc.get("total", 0)}'
+            f' 有据 · 待复核 {_sc.get("pending", 0)} 项</span></div>'
+            f'<div class="pd-row"><b>说明</b><span>{esc(short(_reason, 120))}</span></div>')
     return f"""
     <section class="process" aria-label="AI 自验收">
-      <div class="p-head"><b>AI 自验收</b><span>交付前由 AI 自动完成，数字来自本次任务的真实记录</span></div>
+      <div class="p-head"><b>AI 自验收</b><span>交付前由 AI 自动完成，数字来自本次任务的真实记录</span>
+        <span class="p-verdict {verdict_cls}">{esc(verdict_text)}</span>
+        <button class="p-log-btn" type="button" title="展开各路检索记录">查看检索记录</button>
+      </div>
       <ol class="p-steps">
-        <li class="p-step expandable" id="p-step-search" role="button" tabindex="0" title="展开各路检索明细">
+        <li class="p-step expandable" id="p-step-search" data-detail="p-detail-1" role="button" tabindex="0" aria-expanded="false" title="展开各路检索明细">
           <span class="p-no">1</span>
           <div class="p-txt"><b>{esc(step1_title)}</b><i>{step1_sub}</i></div>
         </li>
         <li class="p-arrow" aria-hidden="true">›</li>
-        <li class="p-step">
+        <li class="p-step expandable" id="p-step-ingest" data-detail="p-detail-2" role="button" tabindex="0" aria-expanded="false" title="展开来源入库明细">
           <span class="p-no">2</span>
           <div class="p-txt"><b>来源文章入库 {stats['n_materials']} 篇</b><i>{rn_bits}正文采用 {stats['used_count']} · 召回未采用 {stats['unused_count']}</i></div>
         </li>
         <li class="p-arrow" aria-hidden="true">›</li>
-        <li class="p-step">
+        <li class="p-step expandable" id="p-step-compare" data-detail="p-detail-3" role="button" tabindex="0" aria-expanded="false" title="展开依据溯源明细">
           <span class="p-no">3</span>
           <div class="p-txt"><b>逐条比对原文</b><i>依据溯源 {tr['passed']}/{tr['total']} · 摘录可比对</i></div>
         </li>
         <li class="p-arrow" aria-hidden="true">›</li>
-        <li class="p-step {step4_state}">
+        <li class="p-step expandable {step4_state}" id="p-step-verify" data-detail="p-detail-4" role="button" tabindex="0" aria-expanded="false" title="展开核验结论明细">
           <span class="p-no">{step4_icon}</span>
           <div class="p-txt"><b>{esc(step4_label)}</b><i>{step4_sub}</i></div>
         </li>
       </ol>
-      <div class="p-detail" id="p-detail">{detail_rows}</div>
+      <div class="p-detail" id="p-detail-1">{det1}</div>
+      <div class="p-detail" id="p-detail-2">{det2}</div>
+      <div class="p-detail" id="p-detail-3">{det3}</div>
+      <div class="p-detail" id="p-detail-4">{det4}</div>
     </section>"""
 
 
@@ -2354,8 +2503,8 @@ def render_library_view(sources: List[Dict[str, str]], doc_title: str = "") -> s
     # 「未引用（N）」筛选胶囊已删（3.8.1 起整行占位、信息由卡片"未引用"灰标自表达）；
     # JS 的 __unused__ 过滤分支保留为兼容死代码
 
+    # 1.0.10 rev3：按体验反馈回退折叠/短摘——恢复 1.0.9 默认展示（摘录默认全展开、未引用全量）
     cards_html = "".join(render_source_card(s) for s in used_sources)
-    # 未进入正文的召回材料保留为参考资料，展示原文摘录，供用户判断是否值得回看。
     unused_html = "".join(render_source_card(s) for s in unused_sources)
     # 折叠区标题计数由 JS 随筛选动态更新（1.0.1）：data-total 保存全量数，
     # lu-title 在选中分组/搜索词时改为"本组未进入正文的参考材料（N）"。
@@ -2536,6 +2685,13 @@ a{color:var(--brand)}
 .p-head{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
 .p-head b{font-size:14.5px;color:var(--navy);letter-spacing:1px}
 .p-head span{font-size:11.5px;color:var(--muted)}
+.p-head{flex-wrap:wrap}
+.p-verdict{font-size:11.5px;font-weight:700;border-radius:6px;padding:1px 8px}
+.p-verdict.ok{color:var(--ok);background:#effaf5;border:1px solid #bfe8da}
+.p-verdict.bad{color:var(--danger);background:#fff5f5;border:1px solid #f6c9cb}
+.p-log-btn{margin-left:auto;font-size:11.5px;font-weight:600;color:var(--brand);background:#fff;
+  border:1px solid var(--line-strong);border-radius:6px;padding:2px 9px;cursor:pointer}
+.p-log-btn:hover{border-color:var(--brand);background:#f7f4fc}
 .p-steps{list-style:none;display:flex;align-items:stretch;gap:8px;margin:0;padding:0;flex-wrap:wrap}
 .p-step{display:flex;gap:9px;align-items:center;min-width:0;flex:1 1 150px;
   border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#fafbfc}
@@ -2769,6 +2925,29 @@ a.jb-quote{text-decoration:none}
 .cite-mask.show{display:block;opacity:1;pointer-events:auto}
 .cite-modal{display:none;position:fixed;z-index:121;left:50%;top:50%;transform:translate(-50%,-48%);width:min(760px,calc(100vw - 32px));max-height:82vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 24px 80px rgba(15,23,42,.25)}
 .cite-modal.show{display:block}
+/* 1.0.10 rev4（方案 A · 上下对照卡）：正文引用处 → 原文依据；普通正文 + 左竖线，无任何黄色高亮 */
+.cite-label{font-size:11.5px;font-weight:700;letter-spacing:.4px;color:#64748b;margin:12px 0 5px}
+.cite-label:first-child{margin-top:0}
+.cite-claim{font-size:14.5px;line-height:1.95;color:#0f172a;padding:2px 0 2px 14px;border-left:3px solid #334155}
+.cite-claim .claim-cite{display:inline-block;font-size:11px;border:1px solid #94a3b8;border-radius:4px;padding:0 4px;margin:0 2px;vertical-align:1px;color:#334155;background:#fff}
+.cite-usecount{font-size:11.5px;color:#64748b;margin:6px 0 0 17px}
+.cite-src{margin-top:14px;padding-top:12px;border-top:1px solid #e5e9f0}
+.cite-src-title{font-size:15px;font-weight:700;color:#0f172a}
+.cite-src-meta{font-size:12px;color:#64748b;margin-top:3px}
+.cite-origlink{display:inline-block;margin-top:5px;font-size:12.5px;color:var(--brand);font-weight:600;text-decoration:none}
+.cite-hit{margin:0;font-size:14.5px;line-height:1.95;color:#0f172a;padding:2px 0 2px 14px;border-left:3px solid #94a3b8}
+.cite-ctx,.cite-others{margin-top:10px}
+.cite-ctx>summary,.cite-others>summary{cursor:pointer;font-size:12.5px;color:#334155;font-weight:600;padding:2px 0;list-style:none}
+.cite-ctx>summary::-webkit-details-marker,.cite-others>summary::-webkit-details-marker{display:none}
+.cite-ctx>summary::before,.cite-others>summary::before{content:"▸ ";color:#64748b}
+.cite-ctx[open]>summary::before,.cite-others[open]>summary::before{content:"▾ "}
+.cite-ctx-line{font-size:13px;line-height:1.85;color:#475569;padding-left:14px;border-left:2px solid #e2e8f0;margin-top:5px}
+.cite-other{border:1px solid #e2e8f0;border-radius:8px;padding:8px 12px;margin-top:8px}
+.cite-other-claim{font-size:12.5px;line-height:1.75;color:#1f2937}
+.cite-other-hit{font-size:12px;line-height:1.7;color:#64748b;margin-top:3px}
+.cite-full{margin-top:14px;border-top:1px solid #e5e9f0;padding-top:8px}
+.cite-full>summary{cursor:pointer;font-size:12.5px;color:var(--brand);font-weight:600;padding:4px 0}
+.cite-full .scard{box-shadow:none;border:1px solid var(--line);margin-top:8px}
 .cite-modal-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:14px 18px;background:#fff;border-bottom:1px solid #e5e9f0}
 .cite-modal-head b{font-size:14px;color:#0f172a}
 .cite-modal-close{border:1px solid #e2e8f0;background:#f8fafc;border-radius:8px;padding:4px 10px;font-size:12px;color:#475569;cursor:pointer}
@@ -3075,7 +3254,78 @@ PAGE_JS = """
   /* 行内引用：弹出该来源的引用卡（只含被引用的原文段），不再跳专库。 */
   var citeModal = $(".cite-modal");
   var citeMask = $(".cite-mask");
-  function openCite(id) {
+  /* 1.0.10 rev4（方案 A · 上下对照卡）：弹窗先答「正文哪句 → 原文哪句」。
+     点哪一处 [n] 哪处为「当前第 i 处」；同一角标其它引用折叠成「正文句 → 原文句」列表；
+     来源标题/文号·机构·日期 + 被引句；上下文默认折叠；无黄色 mark、无加粗。 */
+  function citeUsagesFor(id) {
+    var out = [];
+    $$("a.cite-link").forEach(function (a) {
+      if (a.getAttribute("data-cite") !== String(id)) return;
+      var raw = a.getAttribute("data-snip");
+      if (!raw) return;
+      var sn;
+      try { sn = JSON.parse(raw); } catch (e) { return; }
+      out.push({ claim: a.getAttribute("data-claim") || "", sn: sn, el: a });
+    });
+    return out;
+  }
+  function fillClaimWithCites(el, claim) {
+    el.textContent = "";
+    String(claim || "").split(/(\\[\\d+\\])/).forEach(function (part) {
+      if (!part) return;
+      if (/^\\[\\d+\\]$/.test(part)) {
+        var chip = document.createElement("span");
+        chip.className = "claim-cite";
+        chip.textContent = part;
+        el.appendChild(chip);
+      } else {
+        el.appendChild(document.createTextNode(part));
+      }
+    });
+  }
+  function elText(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function buildUsageTop(u, cur, total) {
+    var wrap = document.createElement("div");
+    wrap.className = "cite-usage";
+    wrap.appendChild(elText("div", "cite-label", "正文引用处"));
+    var claim = elText("div", "cite-claim", "");
+    fillClaimWithCites(claim, u.claim);
+    wrap.appendChild(claim);
+    if (total > 1) wrap.appendChild(elText("div", "cite-usecount",
+      "该角标在正文中引用 " + total + " 处 · 当前为第 " + cur + " 处"));
+    return wrap;
+  }
+  function buildCtxDetails(sn) {
+    var det = document.createElement("details");
+    det.className = "cite-ctx";
+    det.appendChild(elText("summary", "", "上下文（上句 · 下句）"));
+    if (sn.p) det.appendChild(elText("div", "cite-ctx-line", "… " + sn.p));
+    if (sn.n) det.appendChild(elText("div", "cite-ctx-line", sn.n + " …"));
+    if (!sn.p && !sn.n) det.appendChild(elText("div", "cite-ctx-line", "（该句在原文中无相邻句）"));
+    return det;
+  }
+  function buildOthers(usages, curIdx) {
+    var det = document.createElement("details");
+    det.className = "cite-others";
+    det.appendChild(elText("summary", "", "同一角标另有 " + (usages.length - 1) + " 处引用（展开查看）"));
+    usages.forEach(function (u, i) {
+      if (i === curIdx) return;
+      var item = document.createElement("div");
+      item.className = "cite-other";
+      var c = elText("div", "cite-other-claim", "");
+      fillClaimWithCites(c, u.claim);
+      item.appendChild(c);
+      item.appendChild(elText("div", "cite-other-hit", "原文：" + (u.sn.h || "")));
+      det.appendChild(item);
+    });
+    return det;
+  }
+  function openCite(id, linkEl) {
     var card = byId[id];
     if (!citeModal || !card) {
       if (card) { setView("library"); card.scrollIntoView({behavior: "smooth", block: "center"}); }
@@ -3083,10 +3333,48 @@ PAGE_JS = """
     }
     var body = citeModal.querySelector(".cite-modal-body");
     body.innerHTML = "";
-    var clone = card.cloneNode(true);
-    clone.removeAttribute("id");
-    clone.classList.remove("hide");
-    body.appendChild(clone);
+    var usages = citeUsagesFor(id);
+    var cur = 0;
+    if (linkEl) {
+      for (var i = 0; i < usages.length; i++) {
+        if (usages[i].el === linkEl) { cur = i; break; }
+      }
+    }
+    if (usages.length) {
+      var u = usages[cur];
+      body.appendChild(buildUsageTop(u, cur + 1, usages.length));
+      var src = document.createElement("div");
+      src.className = "cite-src";
+      var st = card.querySelector("h4");
+      src.appendChild(elText("div", "cite-src-title", st ? st.textContent : ""));
+      var sm = card.querySelector(".sc-meta");
+      if (sm && sm.textContent.trim()) src.appendChild(elText("div", "cite-src-meta", sm.textContent.trim()));
+      var orig = card.querySelector(".sc-links a");
+      if (orig) {
+        var oa = orig.cloneNode(true);
+        oa.className = "cite-origlink";
+        oa.textContent = (oa.textContent.indexOf("存档") >= 0) ? "查看存档全文 ↗" : "查看原文 ↗";
+        src.appendChild(oa);
+      }
+      body.appendChild(src);
+      body.appendChild(elText("div", "cite-label", "原文依据 · 被引句"));
+      body.appendChild(elText("blockquote", "cite-hit", u.sn.h || ""));
+      body.appendChild(buildCtxDetails(u.sn));
+      if (usages.length > 1) body.appendChild(buildOthers(usages, cur));
+      var det = document.createElement("details");
+      det.className = "cite-full";
+      det.appendChild(elText("summary", "", "查看来源卡与完整摘录"));
+      var clone = card.cloneNode(true);
+      clone.removeAttribute("id");
+      clone.classList.remove("hide");
+      det.appendChild(clone);
+      body.appendChild(det);
+    } else {
+      var clone2 = card.cloneNode(true);
+      clone2.removeAttribute("id");
+      clone2.classList.remove("hide");
+      body.appendChild(clone2);
+    }
     citeModal.classList.add("show");
     citeMask.classList.add("show");
     document.body.style.overflow = "hidden";
@@ -3165,7 +3453,7 @@ PAGE_JS = """
     btn.addEventListener("click", function (e) {
       if (link) {
         e.preventDefault();
-        openCite(link.getAttribute("data-cite"));
+        openCite(link.getAttribute("data-cite"), link);
         return;
       }
       if (console.error) console.error("[核验] 未绑定角标:", btn.getAttribute("data-cite"));
@@ -3236,14 +3524,28 @@ PAGE_JS = """
   var search = $(".lib-search");
   if (search) search.addEventListener("input", function () { kw = search.value.trim().toLowerCase(); applyFilter(); });
 
-  /* ===== 8. 过程回顾条：检索步骤展开 ===== */
-  var pStep = $("#p-step-search");
-  var pDetail = $("#p-detail");
-  if (pStep && pDetail) {
-    function toggleDetail() { pDetail.classList.toggle("show"); }
-    pStep.addEventListener("click", toggleDetail);
-    pStep.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleDetail(); }
+  /* ===== 8. 过程回顾条：四步都可展开（1.0.10 反馈-511）===== */
+  $$(".p-step.expandable").forEach(function (step) {
+    var target = document.getElementById(step.getAttribute("data-detail") || "");
+    if (!target) return;
+    function toggleStep() {
+      var open = !target.classList.contains("show");
+      target.classList.toggle("show", open);
+      step.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    step.addEventListener("click", toggleStep);
+    step.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleStep(); }
+    });
+  });
+  var pLogBtn = $(".p-log-btn");
+  if (pLogBtn) {
+    pLogBtn.addEventListener("click", function () {
+      var target = document.getElementById("p-detail-1");
+      var step = $(".p-step[data-detail='p-detail-1']");
+      if (!target) return;
+      target.classList.add("show");
+      if (step) step.setAttribute("aria-expanded", "true");
     });
   }
 
@@ -3722,6 +4024,7 @@ def _prescan_config_option(argv: List[str]) -> Optional[str]:
 
 
 def main() -> None:
+    ensure_utf8_stdio()
     apply_config(load_config(_prescan_config_option(sys.argv[1:])))
 
     parser = argparse.ArgumentParser(description=brand_text("argparse_desc"))

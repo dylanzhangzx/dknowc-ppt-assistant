@@ -13,8 +13,27 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Iterable, Optional
+
+
+def ensure_utf8_stdio() -> None:
+    """1.0.10（Windows 管道中文乱码）：把 stdout/stderr 统一切到 UTF-8。
+
+    Windows 下脚本输出被重定向/管道接管时，Python 会用本地编码（常见 GBK/CP936）写字节，
+    上游按 UTF-8 读就会乱码，个别字符还会直接 UnicodeEncodeError；这里显式 reconfigure 成
+    UTF-8（errors=replace 兜底），不可用（如被捕获的 StringIO）时静默跳过。Linux/macOS 本就 UTF-8。
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            continue
+        try:
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 def _find_skill_root(start: Path) -> Path:
     """1.0.4：安装根判定＝从脚本所在目录**向上找最近的含 SKILL.md 的目录**。

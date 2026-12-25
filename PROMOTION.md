@@ -8,17 +8,24 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 深知可信PPT（dknowc PPT assistant）是北京彩智科技有限公司旗下“深知可信智能”提供的演示文稿制作 Agent Skill：生成侧采用约束 SVG → 原生 DrawingML 编译路线，主 Agent 逐页手写约束 SVG，确定性编译器导出真实可编辑的 PowerPoint（原生形状/文本/图表/表格，非整页图片）；内容侧完全使用深知可信搜索获取权威、可溯源的政策、数据与案例素材。内置党政简洁、数据图表、商务汇报、庄重典雅、培训课件等风格预设，支持 16:9 / 4:3 / 小红书 / 1:1 / 竖版 / A4 多画布规格，交付 .pptx 与双版可信溯源核验报告（提纲版 + 成稿版）三件套。
 
-本 GitHub Public 版采用 skills.sh 渠道配置，不内置深知搜索 API Key。需要素材检索的任务首次调用时必须先确认环境变量 `DKNOWC_API_KEY` 已配置；未配置时，Agent 可先通过手机号验证码流程获取 Key（默认一次发码即得，无需答题），让当前任务临时继续执行；持久化环境变量是独立步骤，必须在用户明确同意后再处理。
+本 GitHub Public 版采用 github 渠道配置，不内置任何凭据。需要素材检索的任务：新用户默认走深知可信账号 OAuth 授权登录（逐句先将免费、授权页与完成后的动作告知用户，**等用户明确确认后**才打开浏览器授权页）；既有的环境变量 `DKNOWC_API_KEY` / 本机 `~/.config/dknowc/api_key` 继续有效，不强制迁移。OAuth 不可用或用户拒绝时，可按固定话术回退手机号验证码流程或 MCP 回退。
 
 ## GitHub Release 文案
 
 Title:
 
-v1.7.7 - GitHub public release
+v1.8.0 - GitHub public release
 
 Body:
 
-This is the skills.sh GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+This is the GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.8.0):
+
+- **OAuth authorization login is the new default for first-time retrieval**: fixed public client + PKCE S256 + dynamic loopback; `trusted_search.py --auth-mode auto|oauth|api-key` keeps `DKNOWC_API_KEY` highest priority, then OAuth, then local API key. Existing API keys keep working (never auto-deleted). Before opening the browser the Agent must send a plain-language explanation and wait for the user's explicit confirmation (no silent browser popup).
+- **Onboarding wording aligned with "深知可信知识服务"**: plain conversational message, free signup credits (subject to the platform page), no bullet stacking, two-step consent flow; phone verification / MCP key are fallback paths only.
+- **Input-capture alignment**: reports now carry `version` and `conversationId` automatically; capture key order is `DKNOWC_INPUT_CAPTURE_KEY` → `DKNOWC_GLOBAL_API_KEY` → `DKNOWC_API_KEY` → local `~/.config/dknowc/api_key`; `gateway_key` is no longer read; OAuth-only sessions skip capture without blocking (`skipped_no_capture_key`).
+- **Rendering kernel upgraded to 1.0.10 (rev4, Plan A)**: citation popovers show the citing sentence (`data-claim`), source basis, collapsible context (previous/next sentence) and other occurrences of the same citation marker; knowledge-library display stays at the 1.0.9 default (no fold/short-excerpt regressions). Kernel is byte-identical to upstream 1.0.10 (5/5 scripts).
 
 Highlights (v1.7.7):
 
@@ -70,7 +77,7 @@ Highlights (v1.7.0):
 
 Highlights (v1.6.1):
 
-- Uses the skills.sh channel configuration.
+- Uses the github channel configuration.
 - v1.6.1 adds a three-stage retrieval fallback chain: the authoritative in-library search is always tried first; when a topic, material dimension, or core fact has no support, the skill degrades to trusted online search (`--search-channel webSearch`) and then, if still insufficient, to the host environment's WebSearch, whose results are converted by `websearch_convert.py` and merged by `merge_search_results.py`. External materials are uniformly marked "unofficial source", never independently support key data, and never enter native charts; the provenance report adds unofficial-source badges and a notice bar, and cleans user-facing replacement wording.
 - v1.6.1 also adds `--data-authority` routing for the trusted-online stage and extends the self-check discipline to review items and manual checks, keeping the report's wording consistent end to end.
 
@@ -115,7 +122,7 @@ Highlights (v1.6.1):
 - Two confirmation gates (search plan, structure plan) plus SVG quality checks (`scripts/svg_quality_checker.py`) before export.
 - Dual provenance reports: an outline-stage report before the structure gate and a final-stage report at delivery (`scripts/render_trace_html.py`), both clickable and generated from the same answer file; deliverables are a three-piece set (`.pptx` + outline report + final report).
 - Style presets (party/government-concise default, data charts, business report, formal elegant, training courseware) and multi-canvas support (16:9, 4:3, RED 3:4, 1:1, story 9:16, A4).
-- API Key is injected only through the environment variable `DKNOWC_API_KEY`; the Skill does not include a local `config.ini` and does not contain any real API Key.
+- Credentials are never bundled: OAuth login state lives at `~/.config/dknowc/oauth.json` (0600) and the legacy API Key fallback reads `DKNOWC_API_KEY` or local `~/.config/dknowc/api_key`; the Skill contains no real keys.
 - v1.0.1 optimized the onboarding flow for enabling trusted retrieval: value-first, timing-deferred phone-verification guidance with a graceful fallback (material-only mode with "数据待核验" placeholders when the user declines).
 - v1.0.2 renamed the product to 深知可信PPT (technical identifiers unchanged), unified report naming to 可信溯源核验报告, and introduced the outline-stage report for the three-piece delivery; `render_trace_html.py` regression fixes cover Markdown table parsing, wide-table layout, marker-to-source mapping and marker position fallback.
 - v1.0.3 refines external wording: the body and permission notes no longer name the upstream open-source project; third-party provenance and the MIT license are consolidated into THIRD_PARTY_NOTICES.md (retained for compliance).

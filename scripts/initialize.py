@@ -10,9 +10,10 @@ Public 版统一只从环境变量 DKNOWC_API_KEY 读取 API Key。
 职责划分：
 - 本脚本只报告环境状态，不自行决定是否阻断任务。
 - `ready` 只表示基础运行环境（python3）就绪。
-- `search_ready` 表示可调用深知可信检索（API Key 已配置；检索走标准库 urllib，不依赖 requests）。
+- `search_ready` 表示可调用深知可信检索（OAuth 登录态 或 API Key 已配置；检索走标准库 urllib，不依赖 requests）。
 - `pptx_ready` 表示可直接执行 SVG→PPTX 编译导出（python-pptx 可用；XlsxWriter 为可选增强）。
-  依赖缺失时可用 `uv run --with python-pptx --with XlsxWriter python3 ...` 隔离提供，
+  依赖缺失时首选 `python3 -m pip install python-pptx XlsxWriter`，也可用
+  `uv run --with python-pptx --with XlsxWriter python3 ...` 隔离提供（需已装 uv 且能联网）；
   此时素材检索与 SVG 创作不受影响。
 
 闸门契约（2026-12-10 统一，见《initialize 契约统一样本 v2》D-1a）：
@@ -33,6 +34,10 @@ import shutil
 import urllib.request
 
 from pathlib import Path
+
+from console_encoding import configure_utf8_stdio  # 反馈 0525：Windows 管道 GBK 乱码 → stdout UTF-8
+
+configure_utf8_stdio()
 
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -73,7 +78,22 @@ def _looks_like_key(value: str) -> bool:
     return value not in PLACEHOLDER_KEYS
 
 
+def _oauth_state_summary():
+    """OAuth 登录态摘要（不输出 token）；oauth 模块缺失时视为未登录（2026-12-24 OAuth）。"""
+    try:
+        from oauth import is_logged_in
+        return is_logged_in()
+    except Exception:
+        return None
+
+
 def check_api_key_config():
+    """鉴权来源解析（2026-12-24 OAuth 起）：
+    - 环境变量 DKNOWC_API_KEY 显式 Key → api_key（显式环境变量最高优先，不静默切账号）
+    - OAuth 登录态（~/.config/dknowc/oauth.json，同 client 多 Skill 共用）→ oauth
+    - 本机 ~/.config/dknowc/api_key → api_key（老用户回退，不删 Key）
+    - 否则 → none（新用户：引导 oauth.py login）
+    """
     # 环境变量优先，缺失时读本机专用配置文件（不读写任何 shell 配置文件）
     try:
         from api_key import resolve_api_key
@@ -81,18 +101,47 @@ def check_api_key_config():
     except ImportError:
         api_key = os.environ.get(API_KEY_ENV, "").strip()
         source = "environment" if api_key else ""
-    if _looks_like_key(api_key):
+    oauth_info = _oauth_state_summary()
+    oauth_ok = bool(oauth_info and oauth_info.get("logged_in"))
+    env_key = (os.environ.get(API_KEY_ENV) or "").strip()
+    src = str(source or "").lower()
+    if _looks_like_key(api_key) and (src == "environment" or env_key):
+        auth_mode = "api_key"
+    elif oauth_ok:
+        auth_mode = "oauth"
+    elif _looks_like_key(api_key):
+        auth_mode = "api_key"
+    else:
+        auth_mode = "none"
+
+    if auth_mode == "oauth":
         return {
             "api_key_configured": True,
             "api_key_env": API_KEY_ENV,
-            "api_key_source": source,
+            "api_key_source": "oauth",
             "api_key_hint": None,
+            "auth_mode": "oauth",
+            "oauth": oauth_info,
+        }
+    if auth_mode == "api_key":
+        return {
+            "api_key_configured": True,
+            "api_key_env": API_KEY_ENV,
+            # 契约取值：environment / key_file（api_key.resolve_api_key 的小写 keyfile 归一为 key_file）
+            "api_key_source": ("key_file" if src in ("keyfile", "key_file") else (source or "environment")),
+            "api_key_hint": None,
+            "auth_mode": "api_key",
+            "oauth": oauth_info,
         }
     return {
         "api_key_configured": False,
         "api_key_env": API_KEY_ENV,
         "api_key_source": None,
-        "api_key_hint": f"本 Skill 的素材检索需要通过环境变量 {API_KEY_ENV}（或本机专用配置文件 ~/.config/dknowc/api_key）连接深知可信智能服务。当前两处均未检测到可用 Key，请先注册或登录深知可信智能 MaaS 账号获取 API Key。",
+        "api_key_hint": "未检测到可用凭证。请先向用户说明并征得明确同意后，再运行 python3 scripts/oauth.py login 完成 OAuth 授权"
+                       "（本机回环回调，点「同意」即可）；如无法使用浏览器，可沿用手机号+注册通行码获取 API Key，"
+                       "或配置环境变量 DKNOWC_API_KEY / 本机 ~/.config/dknowc/api_key。",
+        "auth_mode": "none",
+        "oauth": oauth_info,
     }
 
 
@@ -359,21 +408,22 @@ def check_environment():
     # 与 search_blocking_issues 一一对应，只解释、不新增阻断项。
     if search_blocking_issues:
         search_note = (
-            "未检测到可用的深知可信智能 API Key，素材检索当前不可用；"
+            "未检测到可用的深知可信凭证（OAuth 登录态或 API Key），素材检索当前不可用；"
+            "可运行 python3 scripts/oauth.py login 在浏览器授权后重试；"
             "PPT 仍可用用户自带材料制作（材料模式免检索），只是政策依据与数据无法溯源核验。"
         )
     else:
         search_note = None
 
-    # guide_message：需要检索但 Key 未配置时给用户的引导话术（S1 三段式：价值 / 权益+开通方式 / 退路+样例钩子）。
-    # Agent 结合当前任务语境转述（完整口径见 references/onboarding_scripts.md）。
+    # guide_message：需要检索但尚无凭证时给用户的 OAuth 引导话术（对齐 trusted-search 1.9.0 定稿：
+    # 口语化 4 段；统一称「深知可信知识服务」；不 bullet/编号；新积分口径；已删退路末句）。
+    # Agent 必须先原样转述给用户看，**等用户明确回复同意（好/可以/同意）后**下一轮才运行
+    # oauth.py login；禁止不解释就弹浏览器；禁止说明与 login 同轮工具调用。
     guide_message = None if config_status["api_key_configured"] else (
-        "这份汇报 PPT 需要引用政策原文和权威数据，凭印象写政策名和数字，汇报场合被当场指出来最影响效果。"
-        "开通权威检索后，每条政策、数据都带原文出处、可点开核验，权威数据还能直接做成可编辑的原生图表。\n"
-        "开通是免费的：注册即赠送 10 万积分，完成实名认证再送 10 万积分。"
-        "只需手机号收一次验证码——两步、约 10 秒，不用去网站，剩下的我来办；手机号仅用于本次验证，不会有营销骚扰。\n"
-        "也可以先不开通：我基于你手头的材料先把 PPT 做出来，政策和数据的位置先标注「数据待核验」。"
-        "想先看看开通后自动生成的核验报告长什么样，我可以发你一份示例看看。"
+        "还没开通「深知可信知识服务」的授权。\n\n"
+        "这份汇报 PPT 要引用政策原文、权威数据，普通搜索给不了可靠依据。开通后能查到有原文出处的政策法规、标准依据和数据案例，每条都能点开原文；还能把权威数据做成可编辑的原生图表，并生成带 AI 自验收的溯源核验报告，逐句核对引用与原文，结论有据可查。\n\n"
+        "开通免费；新用户注册有免费积分（具体以平台页面为准）。\n\n"
+        "同意的话回我一句「好」，我在浏览器打开授权页，你点「同意」就行——不用在对话里发手机号或验证码；页面尚未登录会提示登录，已有账号直接登录。授权完成后我接着做。"
     )
     # env_message：依赖缺失时给用户的统一话术——用「小组件」等通俗说法（requests/python-pptx 等组件名
     # 对用户无理解价值）；就绪时不输出环境话题。多 Python 环境下检测口径以 python_executable 为准。
@@ -400,6 +450,10 @@ def check_environment():
         "api_key_env": API_KEY_ENV,
         "api_key_source": config_status["api_key_source"],
         "api_key_hint": config_status["api_key_hint"],
+        # 2026-12-24 OAuth：auth_mode = oauth | api_key | none；oauth = 登录态摘要（不含 token）
+        "auth_mode": config_status.get("auth_mode", "none"),
+        "oauth": config_status.get("oauth"),
+        "oauth_login_command": "python3 scripts/oauth.py login",
         # 契约 1.5：search_ready ⇔ (search_blocking_issues == [] ∧ api_key_configured)。
         # 不再与 python3_available 相与——python3 缺失已由 blocking_issues/ready 表达，
         # 混进来会破坏契约不变式（枚举里也没有对应的检索阻断项）。
@@ -410,7 +464,8 @@ def check_environment():
         "pptx_ready": python3_available and python_pptx_available,
         "pptx_blocking_issues": pptx_blocking_issues,
         "pptx_hint": (
-            "SVG 编译导出可用 `uv run --with python-pptx --with XlsxWriter python3 ...` 隔离提供依赖；"
+            "SVG 编译导出缺 python-pptx：首选 `python3 -m pip install python-pptx XlsxWriter`；"
+            "也可用 `uv run --with python-pptx --with XlsxWriter python3 ...` 隔离提供依赖（需已装 uv 且能联网）；"
             if pptx_blocking_issues else None
         ),
         "blocking_issues": blocking_issues,
@@ -428,6 +483,7 @@ def main():
     parser = argparse.ArgumentParser(description="深知可信PPT初始化与环境检查")
     parser.add_argument("--decline-dependency-install", action="store_true", help="记录用户已拒绝依赖安装提示，后续不再反复询问")
     parser.add_argument("--reset-environment-prompts", action="store_true", help="清除依赖安装提示的拒绝记录")
+    parser.add_argument("--no-verify-key", action="store_true", help="兼容保留：本线不做 API Key 在线校验（无实际作用）")
     args = parser.parse_args()
 
     state = load_environment_state()

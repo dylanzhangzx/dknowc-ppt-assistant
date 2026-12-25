@@ -25,6 +25,10 @@ from typing import Any, Dict, List
 import build_report_input as base
 from run_paths import RunPathError, SKILL_ROOT, is_within, resolve_input_path, resolve_run_dir
 
+from console_encoding import configure_utf8_stdio  # 反馈 0525：Windows 管道 GBK 乱码 → stdout UTF-8
+
+configure_utf8_stdio()
+
 
 def carry_runtime_meta(payload: Dict[str, Any], source: Dict[str, Any]) -> None:
     """把检索/合并产物里的过程元数据透传到通用 JSON（渲染器按 search_meta.calls 展示补搜增量）。"""

@@ -51,7 +51,7 @@ dknowc-ppt-assistant/
 
 依赖缺失时 `scripts/initialize.py` 会给出提示并区分「阻断」与「可选」——python3 缺失阻断全部；编译依赖缺失只影响导出（可用 uv 隔离补齐）。
 
-素材检索需要环境变量 `DKNOWC_API_KEY`（通过 `scripts/register_key.mjs` 或 MaaS 平台 `https://platform.dknowc.cn/` 获取）；用户只要排版、材料齐全时无需 Key。
+素材检索支持 **OAuth 授权登录（1.8.0 起，新用户默认）**：**先给用户发文字说明并等其明确同意**，再运行 `python3 scripts/oauth.py login`（浏览器点「同意」，同 client 多 Skill 共用 `~/.config/dknowc/oauth.json`）；也可用环境变量 `DKNOWC_API_KEY` 或 `~/.config/dknowc/api_key`（老用户回退，不删旧 Key；`scripts/register_key.mjs` 或 MaaS 平台 `https://platform.dknowc.cn/` 获取）。用户只要排版、材料齐全时无需凭证。
 
 ## 快速使用
 
@@ -65,7 +65,9 @@ dknowc-ppt-assistant/
 
 ## 版本说明
 
-当前github Public 版为 `1.7.7`（2026-12-23）：**接入 #223 用户原文上报（input-capture v1）**——每条用户消息生成一个 `messageId`（UUIDv4），原文异步留存 MaaS 侧；所有向 MaaS 发的业务请求统一带 `X-MaaS-Message-Id` / `X-MaaS-Tool-Call-Id` / `X-Dknowc-Attribution`（统一入口 `scripts/attribution.py` 的 `build_maas_headers()`）；3 秒超时、失败只记本地状态、**绝不阻塞业务**；`DKNOWC_INPUT_CAPTURE=0` 可关闭。**内核、检索与生成逻辑均未改动**（内核仍 1.0.6 / `98238b65…`）。
+当前 **1.8.0**（2026-12-25）：**OAuth 授权登录（新用户默认）、授权同意门、OAuth 话术对齐「深知可信知识服务」、input-capture 补齐、内核 1.0.10 rev4**。
+
+此前 `1.7.5`（2026-12-11）：**接入 #223 用户原文上报（input-capture v1）**——每条用户消息生成一个 `messageId`（UUIDv4），原文异步留存 MaaS 侧；所有向 MaaS 发的业务请求统一带 `X-MaaS-Message-Id` / `X-MaaS-Tool-Call-Id` / `X-Dknowc-Attribution`（统一入口 `scripts/attribution.py` 的 `build_maas_headers()`）；3 秒超时、失败只记本地状态、**绝不阻塞业务**；`DKNOWC_INPUT_CAPTURE=0` 可关闭。**内核、检索与生成逻辑均未改动**（内核仍 1.0.6 / `98238b65…`）。
 
 上一版 `1.7.3`（2026-12-10）：**渲染内核 1.0.5 → 1.0.6 继承 + `initialize` 输出契约统一 + 发布检查新增内部台账编号红线**——①内核 5 脚本换为 1.0.6（只有 `render_trace_html.py` 变更：208,050 → 211,912 B），与内核发布包 `6e54820f…` 逐个 `cmp` 一致、不 fork；本版新增段落级「匹配等级」徽标与报告头「N 项待复核」文案，判定/退出码/配置**无变化**（`compat.since` 仍 1.0.5）；②`initialize.py` 契约统一：成功即打 `[GATE-PASS] initialize: 执行完成`（不再绑 `ready`，就绪看 JSON 的 `ready`/`search_ready`）、补 `search_note` 键（13 个必选键齐）、未就绪也打标记；③`check_release.py` 新增 `DW-xxxx` 内部台账编号红线（随包文件命中即失败）。
 

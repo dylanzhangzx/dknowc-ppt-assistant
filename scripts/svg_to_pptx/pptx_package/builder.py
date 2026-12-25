@@ -24,8 +24,13 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape, quoteattr
 
-from pptx import Presentation
-from pptx.util import Emu
+try:
+    from pptx import Presentation
+    from pptx.util import Emu
+except ImportError:  # 反馈 0460：缺 python-pptx → 中文提示 + exit 2，不抛原始 traceback
+    from deps import require_pptx as _require_pptx
+    _require_pptx()
+    raise
 
 from pptx_transitions import (
     MorphPairExpectation,
@@ -3974,8 +3979,10 @@ def _restrict_output_permissions(output_path: Path) -> list[str]:
             ['icacls', str(output_path), '/grant', '*S-1-5-32-545:R'],
             capture_output=True,
             text=True,
+            encoding='utf-8',
+            errors='replace',
             check=False,
-        )
+        )  # 反馈 0574：Windows PYTHONUTF8=1 时按 UTF-8 读 icacls 的 GBK 回执会 UnicodeDecodeError；容错解码
     except OSError as exc:
         warnings.append(f"icacls skipped for {output_path}: {exc}")
     else:

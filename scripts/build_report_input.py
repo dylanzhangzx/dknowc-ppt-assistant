@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List
 
-from run_paths import (RunPathError, SKILL_ROOT, resolve_input_path,
+from run_paths import (RunPathError, SKILL_ROOT, ensure_utf8_stdio, resolve_input_path,
                        resolve_output_path, resolve_run_dir)
 
 
@@ -200,6 +200,7 @@ def load_json_file(path: Path) -> Any:
 
 
 def main() -> int:
+    ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="统一入口：业务产物 → 通用 JSON（渲染器唯一输入）")
     parser.add_argument("source_json", help="业务 Skill 的产物 JSON（merge 结果或公文装配 JSON）")
     parser.add_argument("--adapter", choices=("merged", "assembly"), default="merged",

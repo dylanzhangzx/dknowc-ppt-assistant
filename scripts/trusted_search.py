@@ -20,6 +20,10 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from console_encoding import configure_utf8_stdio  # 反馈 0525：Windows 管道 GBK 乱码 → stdout UTF-8
+
+configure_utf8_stdio()
+
 
 DEFAULT_ENDPOINT = "https://open.dknowc.cn/open-api/maas/dependable/v2/search"
 
@@ -248,7 +252,7 @@ def user_message_for_error(status_code=None, quota_exhausted=False):
     """给用户的固定话术（Agent 必须原样转述），按错误类型区分。"""
     if quota_exhausted:
         return ("检索调不动，很可能是积分用完了：到 " + MAAS_PLATFORM_URL +
-                " 看一下积分，完成实名认证可以再领 10 万积分。")
+                " 看一下积分。新用户注册有免费积分，具体以平台页面为准。")
     if status_code == 401:
         return ("访问密钥校验没通过（密钥可能已失效），我重新获取一下密钥；"
                 "还不行的话需要重新验证手机号。")
@@ -274,10 +278,14 @@ def _fail(status_code, detail, reason=""):
     sys.exit(1)
 
 
-def _post(url: str, api_key: str, payload: Dict[str, Any], timeout: int) -> Dict[str, Any]:
+def _post(url: str, api_key: str, payload: Dict[str, Any], timeout: int, auth_result=None) -> Dict[str, Any]:
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
-    req.add_header("api-key", api_key)
+    # 2026-12-24 OAuth（1.7.9）：OAuth → Authorization: Bearer <access_token>；api-key → 原 api-key 头
+    if auth_result is not None and getattr(auth_result, "mode", "") == "oauth":
+        req.add_header("Authorization", f"Bearer {auth_result.token}")
+    else:
+        req.add_header("api-key", api_key)
     req.add_header("Content-Type", "application/json")
     # 统一 MaaS 请求头（#223 契约，2026-12-11）：
     # ① X-Dknowc-Attribution（来源声明，仅统计用）② X-MaaS-Message-Id（同一条用户消息复用）
@@ -493,6 +501,7 @@ def main() -> None:
     parser.add_argument("--output", "-o", help="搜索结果 JSON 路径；必须落在 --run 目录内（无 --run 时＝当前工作目录），不能写到 run 目录之外，也不得写入 Skill 安装目录")
     parser.add_argument("--run", help="会话运行目录（相对 --output 的基准；不传则用当前工作目录）")
     parser.add_argument("--timeout", type=int, default=60, help="请求超时秒数")
+    parser.add_argument("--auth-mode", choices=("auto", "oauth", "api-key"), default=None, help="鉴权模式：auto 默认（OAuth 优先，旧 api_key 回退）｜oauth 只用 OAuth｜api-key 只用 API Key")
     args = parser.parse_args()
 
     endpoint = assert_endpoint_allowed(_pick(
@@ -501,12 +510,23 @@ def main() -> None:
         os.environ.get("DKNOWC_KNOW_SEARCH_ENDPOINT"),
         DEFAULT_ENDPOINT,
     ))
-    api_key = _pick(
-        _resolve_key(),
-    )
+    # 2026-12-24 OAuth：auth.py 统一解析（auto：显式环境变量 Key → OAuth 登录态 → 本机 api_key → none）
+    try:
+        from auth import resolve_auth
+        auth_result = resolve_auth(args.auth_mode)
+    except ImportError:  # 兼容旧包/无 auth.py 环境
+        auth_result = None
+        api_key = _pick(_resolve_key())
+    else:
+        api_key = auth_result.token
+        if auth_result.mode == "none":
+            print(f"错误：{auth_result.warning or '未检测到可用凭证'}", file=sys.stderr)
+            sys.exit(2)
+        if auth_result.warning:
+            print(f"提示：{auth_result.warning}", file=sys.stderr)
 
     if not api_key:
-        print("错误：缺少 api_key，请配置环境变量 DKNOWC_API_KEY。", file=sys.stderr)
+        print("错误：未检测到可用凭证：请运行 python3 scripts/oauth.py login（OAuth）；或配置 DKNOWC_API_KEY / ~/.config/dknowc/api_key", file=sys.stderr)
         sys.exit(2)
 
     # 地域三判定（2026-12-14 统一口径，与深知可信搜索同源 geo_area 实现）：
@@ -544,7 +564,7 @@ def main() -> None:
     except Exception:
         pass
 
-    body = _post(endpoint, api_key, payload, args.timeout)
+    body = _post(endpoint, api_key, payload, args.timeout, auth_result)
     if args.json_only:
         # 落盘前校验业务码：错误响应不落盘、不报"已保存"
         _bail_if_biz_error(body)

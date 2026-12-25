@@ -26,7 +26,7 @@ python3 {skillDir}/scripts/initialize.py
 ```
 
 - 基础依赖（`python3`/`requests`）缺失：暂停全部能力，按提示处理。
-- `python_pptx=false` 或 `xlsxwriter=false`：仅阻断 SVG 编译导出（Step 7），素材检索与 SVG 创作可先行；编译时用 `uv run --with python-pptx --with XlsxWriter` 提供依赖。
+- `python_pptx=false` 或 `xlsxwriter=false`：仅阻断 SVG 编译导出（Step 7），素材检索与 SVG 创作可先行；编译时**首选** `python3 -m pip install python-pptx XlsxWriter` 安装依赖；也可用 `uv run --with python-pptx --with XlsxWriter`（需已装 uv 且能联网）。
 - 需要检索的任务（主题模式、材料模式补检索）要求 `api_key_configured=true`；未配置时按 SKILL.md「统一 API Key 管理」引导，不得改用外部搜索（未开通检索就没有降级链，退路只有材料模式＋待核验标注）。
 
 ## Step 2 深知检索（主题模式；材料模式仅补缺口）
@@ -76,7 +76,7 @@ python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值
 
 ## Step 4 提纲版溯源核验报告（执行过检索时必做）
 
-把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.9 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
+把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.10 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
 
 **运行目录（1.7.0 起）**：报告管线把中间产物与报告写在会话工作区的独立运行目录，**不得写进 skill 安装目录**（脚本会直接拒绝）。**检索产物落点（1.7.6 起变更）**：`trusted_search.py -o` 的相对路径基准是 `--run` 目录，**不传 `--run` 则用当前工作目录**；旧版默认写 skill 安装目录的 `official-docs/search-results/`，该行为已取消：
 
@@ -166,8 +166,9 @@ python3 {skillDir}/scripts/deliver_outputs.py official-docs/output/<项目名>_p
 # 质检（quick 无锁模式；--stage final --json 生成正式报告，导出的前置条件）
 python3 {skillDir}/scripts/svg_quality_checker.py projects/<项目名> --quick-generate --stage final --json
 
-# 编译导出（原生 DrawingML）
-uv run --with python-pptx --with XlsxWriter python3 {skillDir}/scripts/svg_to_pptx.py projects/<项目名> --quick-generate -o "projects/<项目名>/exports/<演示名>.pptx"
+# 编译导出（原生 DrawingML）；缺 python-pptx 时先：python3 -m pip install python-pptx XlsxWriter
+# （也可用 uv run --with python-pptx --with XlsxWriter python3 … 隔离提供，需已装 uv 且能联网）
+python3 {skillDir}/scripts/svg_to_pptx.py projects/<项目名> --quick-generate -o "projects/<项目名>/exports/<演示名>.pptx"
 ```
 
 注意：导出脚本要求先存在**通过的 final 质检报告**（`validation/svg_quality_report.json`），所以质检必须带 `--stage final --json` 且退出码为 0，再执行导出。首页确认阶段用 `--stage first-page` 做单页快速检查（不带 `--stage` 时脚本默认按 `final` 全量处理）。
