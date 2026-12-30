@@ -19,6 +19,9 @@ _INSTALL_HINT = (
     "    1) python3 -m pip install python-pptx XlsxWriter\n"
     "    2) uv run --with python-pptx --with XlsxWriter python3 scripts/svg_to_pptx.py ..."
     "（需已安装 uv 且能联网下载依赖）\n"
+    "    3) 系统 Python 受 PEP 668 保护、pip 报 externally-managed-environment 时："
+    "改用 2) 的 uv 隔离方式（推荐），或 python3 -m venv ~/.venvs/dknowc 建虚拟环境后在其中 pip 安装；"
+    "确认风险并获用户同意后才用 python3 -m pip install --break-system-packages python-pptx XlsxWriter\n"
     "  装好后重跑本条命令；初始化自检（scripts/initialize.py）可查看 python_pptx 状态。"
 )
 

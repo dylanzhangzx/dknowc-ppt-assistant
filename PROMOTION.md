@@ -8,17 +8,25 @@ https://github.com/dylanzhangzx/dknowc-ppt-assistant
 
 深知可信PPT（dknowc PPT assistant）是北京彩智科技有限公司旗下“深知可信智能”提供的演示文稿制作 Agent Skill：生成侧采用约束 SVG → 原生 DrawingML 编译路线，主 Agent 逐页手写约束 SVG，确定性编译器导出真实可编辑的 PowerPoint（原生形状/文本/图表/表格，非整页图片）；内容侧完全使用深知可信搜索获取权威、可溯源的政策、数据与案例素材。内置党政简洁、数据图表、商务汇报、庄重典雅、培训课件等风格预设，支持 16:9 / 4:3 / 小红书 / 1:1 / 竖版 / A4 多画布规格，交付 .pptx 与双版可信溯源核验报告（提纲版 + 成稿版）三件套。
 
-本 GitHub Public 版采用 github 渠道配置，不内置任何凭据。需要素材检索的任务：新用户默认走深知可信账号 OAuth 授权登录（逐句先将免费、授权页与完成后的动作告知用户，**等用户明确确认后**才打开浏览器授权页）；既有的环境变量 `DKNOWC_API_KEY` / 本机 `~/.config/dknowc/api_key` 继续有效，不强制迁移。OAuth 不可用或用户拒绝时，可按固定话术回退手机号验证码流程或 MCP 回退。
+本 GitHub Public 版采用 github 渠道配置，不内置任何凭据。需要素材检索的任务：首次实际检索且尚无凭证时，运行 `scripts/bootstrap.py --auto-login --json`——先展示短授权卡（`onboarding`），同一回合自动拉起深知可信账号 OAuth 授权页并复检；仅咨询能力时 `bootstrap.py --json` 只出卡、不弹浏览器。既有环境变量 `DKNOWC_API_KEY` / 本机 `~/.config/dknowc/api_key` 继续有效（不强制迁移、不删旧 Key）。1.8.1 起只走 OAuth 授权登录注册，不提供其它注册入口。
 
 ## GitHub Release 文案
 
 Title:
 
-v1.8.0 - GitHub public release
+v1.8.1 - GitHub public release
 
 Body:
 
 This is the GitHub public release of 深知可信PPT (dknowc PPT assistant), an Agent Skill that generates genuinely editable native PowerPoint presentations with authoritative, source-linked content.
+
+Highlights (v1.8.1):
+
+- **C9 OAuth-only**: OAuth authorization login is the only registration entry; phone/SMS/registration-code and MCP key fallback flows are removed; existing API keys remain readable and are not deleted.
+- **OAuth Plan B auto-authorization**: on first actual retrieval, `scripts/bootstrap.py --auto-login --json` shows a short authorization card, opens OAuth in the same turn and re-checks; capability inquiries only show the card; cancellation/timeout/failure are non-blocking and do not auto-reprompt; `initialize.onboarding` short card added.
+- **S11/S12**: removed the `oauth.py token` debug subcommand; OAuth write failures return retry guidance without printing tokens.
+- **DOC-01**: `check_release.py` is documented as a repo-side tool, not an in-package gate.
+- **Rendering kernel 1.0.11**: `render_trace_html.py` 238,056 B / `508d57f6…`; `--contract` reports 1.0.11.
 
 Highlights (v1.8.0):
 

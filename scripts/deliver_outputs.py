@@ -80,6 +80,9 @@ DOUBAO_CHATS_DIR = Path.home() / "DoubaoWork" / "chats"
 # 豆包会话目录的活跃窗口：mtime 早于该窗口视为不是本次任务的会话
 DOUBAO_ACTIVE_WINDOW_SECONDS = 6 * 60 * 60
 
+# 会话运行目录 $RUN 的命名（workflows/generate-pptx.md：RUN="${WORKSPACE}/runs/<时间戳>-<项目短名>"）
+RUN_DIR_PATTERN = re.compile(r"^\d{8}-\d{6}-")
+
 # 宿主身份关键词（小写匹配，用于祖先进程可执行路径）
 HOST_PROCESS_MARKERS = {
     "doubao": ("doubaowork", "doubao"),
@@ -284,6 +287,19 @@ def normalize_host_dest(dest: Path) -> Path:
     return dest
 
 
+def session_workspace_root(path: Path) -> Path | None:
+    """cwd 落在会话运行目录 $RUN 里时，返回它所属的会话工作区根目录。
+
+    1.8.1：工作流把运行目录建在工作区的 `runs/` 下。Agent cwd 漂移到
+    `$RUN` 后，交付默认会复制进 runs/ 子目录（宿主不展示），只能 `--dest` 重跑并
+    留下冗余副本。这里识别 `<workspace>/runs/<时间戳>-<简称>`，回退到会话工作区根。
+    """
+    for parent in (path, *path.parents):
+        if parent.parent.name == "runs" and RUN_DIR_PATTERN.match(parent.name):
+            return parent.parent.parent
+    return None
+
+
 def detect_dest(explicit_dest: str | None, host: str) -> tuple[Path | None, bool, str, bool, list[str]]:
     """探测交付目标目录。
 
@@ -345,6 +361,11 @@ def detect_dest(explicit_dest: str | None, host: str) -> tuple[Path | None, bool
 
     cwd = Path.cwd().resolve()
     if not in_skill_tree(cwd):
+        workspace_root = session_workspace_root(cwd)
+        if workspace_root is not None:
+            # cwd 漂移进了 $RUN：默认交付到会话工作区根，而不是 runs/ 子目录
+            dest = workspace_root / "outputs" if (workspace_root / "outputs").is_dir() else workspace_root
+            return dest, True, f"workspace-root:{workspace_root.name}", False, []
         # 当前目录在 skill 目录树之外，视为宿主工作区；已有 outputs/ 子目录时对齐
         dest = cwd / "outputs" if (cwd / "outputs").is_dir() else cwd
         return dest, True, "cwd", False, []

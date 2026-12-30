@@ -45,6 +45,7 @@
 5. **安全边距**：默认左右 64px、上下 56px；页脚页码 `NN / 总页数` 放右下角 `text-anchor="end"`。
 6. **页面注释**：每页 SVG 第一行加 `<!-- P0N 语义名 · 密度 · 布局类型 -->` 注释；图表区加 `<!-- chart-plot-area: x,y,w,h -->` 注释。这些注释不渲染，但便于质检与维护。
 7. **文本即最终文本**：SVG 中的文字就是幻灯片上的文字，逐字校对，不写占位符。
+8. **页面结构标注（默认补齐，1.8.1 起）**：根 `<svg>` 写 `data-pptx-page-role`（`cover` / `toc` / `section` / `content` / `ending`，小写）；本页若声明了 `data-pptx-layout`（结构化映射页），再补 `data-pptx-layer`（`master`＝整册共用的背景/页眉页脚等固定装饰，`layout`＝该版式的静态框架，均须为根级原子元素）与 `data-pptx-placeholder`（页面实际有的槽位：title / subtitle / body / picture / slide-number / footer）。这些是编译器提示、不是内容，缺失只产「缺少布局标注」类软提示、不阻断导出——但每页会重复计入成稿核验报告，默认补齐以清零噪音。
 
 ## 五、图表的画法（图元自绘）
 

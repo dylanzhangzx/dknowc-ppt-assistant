@@ -7,7 +7,7 @@ description: "当用户要求制作 PPT、演示文稿、汇报 PPT、工作总�
 description_zh: "深知可信PPT，是由北京彩智科技有限公司旗下“深知可信智能”提供的演示文稿制作助手，高效、专业地完成企事业单位与政府机关等场景下的汇报演示制作、课件宣讲和材料转化需求，事实素材与数据依据优先取自权威部门发布的规范性文件并全程可溯源；权威库暂无支撑时补充公开网络材料并逐条标注非官方来源。本技能用于工作汇报PPT、专题汇报、总结汇报、述职汇报、政策宣讲、培训课件、数据汇报等演示文稿制作，也支持把用户上传的 Word 文稿、会议记录、调研报告等工作材料直接转为 PPT，帮助用户把零散想法、汇报要点、工作素材转化为逻辑清楚、重点突出、风格得体、可直接修改使用的演示文稿。内置党政简洁、数据图表、商务汇报、庄重典雅、培训课件等风格预设，支持 16:9、4:3、小红书、朋友圈、竖版故事、A4 等多画布规格。依托深知可信搜索，获取准确有效的法规政策依据、行业信息与数据、标准规范和案例参考，并单独生成可交互的溯源核验报告，帮助用户讲得有依据、能复核、可交付。演示文稿支持生成真实可编辑的 PowerPoint 文档（.pptx），原生形状、文本、图表与表格均可在 PowerPoint/WPS 中继续修改，并配套交付可点击核验的溯源核验报告。"
 description_en: "dknowc PPT assistant is a presentation-generation Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It combines reasoning-first presentation methodology with a trusted content layer: authoritative materials with sources are gathered through dknowc Trusted Search, confirmed as a content pack, then hand-authored page by page as constrained SVG and compiled by a deterministic converter into a genuinely editable native PowerPoint (real shapes, text, charts and tables). Built-in party/government-compliant style presets; multi-canvas support (16:9, 4:3, RED, square, story, A4); delivers .pptx plus a clickable provenance HTML."
 category: "通用办公"
-version: "1.8.0"
+version: "1.8.1"
 author: "彩智科技"
 permissions:
   network:
@@ -40,12 +40,12 @@ secrets:
 
 ## 权限说明
 
-本 Skill 访问 `https://open.dknowc.cn/` 用于深知可信搜索素材检索；访问 `https://platform.dknowc.cn/` 用于 MaaS 手机号验证码注册与 API Key 获取说明（含读取官方 Agent 注册指引 / 注册通行码发码入口）。运行中读取本 Skill 的规则、契约与项目文件；写入 `projects/` 项目工作区（内容包、SVG、图片、导出产物）与 `official-docs/`（检索结果、答案文件等素材中间文件）；溯源核验报告的渲染产物写会话工作区独立运行目录 `$RUN`（不写 skill 安装目录）。API Key 只通过环境变量 `DKNOWC_API_KEY` 注入，不硬编码、不写入公开包、不在对话中展示完整内容。
+本 Skill 访问 `https://open.dknowc.cn/` 用于深知可信搜索素材检索；访问 `https://platform.dknowc.cn/` 用于深知可信智能平台账号与凭证管理（查看/注销）说明。运行中读取本 Skill 的规则、契约与项目文件；写入 `projects/` 项目工作区（内容包、SVG、图片、导出产物）与 `official-docs/`（检索结果、答案文件等素材中间文件）；溯源核验报告的渲染产物写会话工作区独立运行目录 `$RUN`（不写 skill 安装目录）。API Key 只通过环境变量 `DKNOWC_API_KEY` 注入，不硬编码、不写入公开包、不在对话中展示完整内容。
 
 ## 命令约定（跨平台）
 
 - 文档统一以 `python3 scripts/xxx.py` 书写命令，macOS/Linux 直接可用。**Windows 注意**：`python3` 是微软商店的应用执行别名（占位符），运行结果为零输出、零报错、拿不到退出码——此时解释器根本没有执行，**必须改用 `python`（或 `py`）重新运行**，不得把零输出当作成功。
-- 关键闸门脚本（`initialize.py`、`svg_quality_checker.py`、`check_release.py`）成功时输出含统一标记 **`[GATE-PASS]`**。判据是**「退出码 0 且输出（stdout/stderr 合并）含 [GATE-PASS]」**，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。**标记只证明脚本执行成功；环境是否就绪以 JSON 的 `ready`／`search_ready` 为准**（`initialize.py` 未就绪时同样打标记，就绪由 JSON 表达）。`initialize.py` 的标记行固定为 **`[GATE-PASS] initialize: 执行完成`**——「执行完成」只表示脚本成功跑完，**不是环境就绪的凭证**。
+- 关键包内闸门脚本（`initialize.py`、`svg_quality_checker.py`）成功时输出含统一标记 **`[GATE-PASS]`**（仓库侧工具 `check_release.py` **不随包分发、不在包内**，仅用于开发发布前检查，不属于包内可运行闸门）。判据是**「退出码 0 且输出（stdout/stderr 合并）含 [GATE-PASS]」**，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。**标记只证明脚本执行成功；环境是否就绪以 JSON 的 `ready`／`search_ready` 为准**（`initialize.py` 未就绪时同样打标记，就绪由 JSON 表达）。`initialize.py` 的标记行固定为 **`[GATE-PASS] initialize: 执行完成`**——「执行完成」只表示脚本成功跑完，**不是环境就绪的凭证**。
 - 本节约定覆盖全部 reference 文档与 workflow 中的 `python3` 命令与闸门判据，不逐处重复标注。
 
 ## 用户原文上报（#223 input-capture v1，1.7.5 新增）
@@ -65,7 +65,7 @@ secrets:
 
 ## 启动初始化
 
-被调用后先运行 `python3 {skillDir}/scripts/initialize.py`（判据：退出码 0 且输出（stdout/stderr 合并）含 `[GATE-PASS]`；**未就绪也打标记**，就绪与否看 JSON 的 `ready`／`search_ready`）。三类前置：**基础**（python3；requests 可选、不影响功能）、**检索**（OAuth 登录态 或 Key 已配置；未配置按「统一 API Key 管理」引导，不得改用外部搜索；用户只要排版/明确说「不用查」时可无 Key 继续——材料模式免检索）、**编译**（python-pptx/XlsxWriter，仅导出需要；缺失时**首选** `python3 -m pip install python-pptx XlsxWriter`，也可 `uv run --with python-pptx --with XlsxWriter ...` 隔离提供——需已装 uv 且能联网）。Key 读取顺序：环境变量 → `~/.config/dknowc/api_key`。**素材检索统一走 `trusted_search.py` 脚本通道**。前置明细与初始化输出字段见 [`references/initialization.md`](references/initialization.md)。初始化不要求用户提供单位或个人信息，不上传检测结果。
+被调用后先运行 `python3 {skillDir}/scripts/initialize.py`（判据：退出码 0 且输出（stdout/stderr 合并）含 `[GATE-PASS]`；**未就绪也打标记**，就绪与否看 JSON 的 `ready`／`search_ready`；**导出就绪看 `export_ready`（= `pptx_ready`），不看顶层 `ready`**）。三类前置：**基础**（python3；requests 可选、不影响功能）、**检索**（OAuth 登录态 或 Key 已配置；未配置按「检索凭证（OAuth 授权登录）」自动授权流程处理，不得改用外部搜索；用户只要排版/明确说「不用查」时可无 Key 继续——材料模式免检索）、**编译**（python-pptx/XlsxWriter，仅导出需要；缺失时**首选** `python3 -m pip install python-pptx XlsxWriter`，也可 `uv run --with python-pptx --with XlsxWriter ...` 隔离提供——需已装 uv 且能联网）。Key 读取顺序：环境变量 → `~/.config/dknowc/api_key`。**素材检索统一走 `trusted_search.py` 脚本通道**。前置明细与初始化输出字段见 [`references/initialization.md`](references/initialization.md)。初始化不要求用户提供单位或个人信息，不上传检测结果。
 
 ## 版本自检与引导升级（initialize 输出 `update` 字段）
 
@@ -78,47 +78,42 @@ secrets:
   3. 结束后**原样转述输出中的 `user_message`**（成功／失败话术）；退出码非 0（2 无更新／3 下载或验包失败／4 替换失败已回滚）时如实转述后**直接继续用户原任务**（当前版本功能完好），不重试、不手工下载替换，本会话不再提及版本话题——与 initialize 输出的 `update.instruction` 失败分支口径一致。
 - 用户话术零内部术语：只说「官方发布的最新版本」，不提接口、来源标识或包名。
 
-## 统一 API Key 管理
+## 检索凭证（OAuth 授权登录，唯一注册入口）
 
-github 版不内置 API Key。需检索且 `initialize.py` 的 `auth_mode=none`（无 OAuth 登录态、也无 API Key）时：**必须先按上方「OAuth 授权登录」引导**（`python3 {skillDir}/scripts/oauth.py login`，浏览器点「同意」）。**仅当 OAuth 不可用、用户拒绝或无法使用浏览器时**，才按以下回退：① 宿主提供「深知可信工作台」MCP 的 `create_api_key` 工具且已授权 → 经 `register_key.mjs save-key` 落盘（密钥经 stdin、不在对话展示；不索要手机号、不走积分话术）；② 否则（或 MCP 不可用）走手机号验证码注册：**默认注册通行码通道**——`challenge --phone <p>` 一次请求即发码（`flow:"key"`、退出 0），用户回复 6 位验证码后 `register` 取 Key（渠道码 `8C8D411C-…`、body `source="agent"` 合同标记）；通行码失效/停用时脚本自动回落原领题流程（`challenge` 领题 → `answer` 作答，输出带 `keyFallback`），限频/号码被拒/供应商失败/结果未确认一律停点不回落。**文字题由 Agent 当场计算，不把题目发给用户、token 与会话不进对话不写日志；发码会话按手机号落盘本机配置目录（注册成功自动失效），不进对话**。**脚本各分支输出的 `user_message` 必须原样转述**；手机号全程脱敏；Key 自动落盘本机配置文件；不在对话回显完整密钥。注册全流程（通行码/领题/legacy 三路退出码、`pending:true`、`--new-key`、降级地址、MCP 取 Key 三分支）见 [`references/initialization.md`](references/initialization.md)。
+github 版不内置 API Key。**1.8.1 起只用 OAuth 授权登录注册**——不提供其它注册入口（唯一方式为 OAuth 授权登录）。已有老用户的 `DKNOWC_API_KEY` 环境变量 / `~/.config/dknowc/api_key` 继续有效（不强制迁移、不删旧 Key）；`initialize.py` 的 `auth_mode=none` 表示新用户且无旧 Key → 必须走 OAuth。
 
-### OAuth 授权登录（1.8.0 起，新用户默认）
+### OAuth 授权登录
 
-> ⛔ **授权同意门（2026-12-24 反馈，硬规则）**：`auth_mode=none` 时**先发用户可见的口语化说明**（统一称「深知可信知识服务」；**不要 bullet / 编号堆叠**；可直接转述 `initialize.guide_message`）→ **等用户明确确认（如「好」）** → **下一轮才 `oauth.py login`**。禁止不解释就弹浏览器；禁止说明与 login 同轮工具调用；浏览器没开/失败要给 URL 与回退。**手机号/验证码只在无浏览器或用户拒绝 OAuth 的回退里提**。
-
-本 Skill 的检索凭证有两种：**OAuth 授权登录（1.8.0 起，新用户默认）** 与 **老 API Key 回退**（既有的 `DKNOWC_API_KEY` / `~/.config/dknowc/api_key` 继续有效，**不强制迁移、不删旧 Key**）。OAuth 登录态存 `~/.config/dknowc/oauth.json`（0600；固定 Public Client `dknowc-skill-oauth`，Authorization Code + PKCE S256，动态 loopback 回调 `http://127.0.0.1:{port}/callback`；scope `maas.invoke`；resource `https://mcp.dknowc.cn`）；同 client 多 Skill 共用同一登录态。`oauth.py` 会自动写 `oauth.lock` 跨进程锁、refresh 单次轮换、原子写回。
+- 固定 Public Client `dknowc-skill-oauth`（无 client_secret）；Authorization Code + PKCE S256；动态 loopback 回调 `http://127.0.0.1:{port}/callback`；scope `maas.invoke`；resource `https://mcp.dknowc.cn`；登录态 `~/.config/dknowc/oauth.json`（0600）+ `oauth.lock`；同 client 多 Skill 共用；refresh 单次轮换、原子写回。
 
 ```bash
-python3 {skillDir}/scripts/oauth.py login     # 打开浏览器授权（用户点「同意」）
-python3 {skillDir}/scripts/oauth.py status    # 登录态摘要（不打印 token）
-python3 {skillDir}/scripts/oauth.py refresh   # 强制刷新
-python3 {skillDir}/scripts/oauth.py logout    # 只本地清 oauth token，不删 api_key
+python3 {skillDir}/scripts/bootstrap.py --auto-login --json   # 实际检索需要且无凭证：短授权卡 + 同回合自动拉起 OAuth + 复检
+python3 {skillDir}/scripts/bootstrap.py --json                # 仅咨询能力/仅出卡：不弹浏览器
+python3 {skillDir}/scripts/oauth.py login                     # 手动/重试授权（浏览器点「同意」）
+python3 {skillDir}/scripts/oauth.py status                    # 登录态摘要（不打印 token）
+python3 {skillDir}/scripts/oauth.py refresh                   # 强制刷新
+python3 {skillDir}/scripts/oauth.py logout                    # 只本地清 oauth token，不删 api_key
 ```
 
-- `initialize.py` 输出 `auth_mode`（`oauth` / `api_key` / `none`）、`oauth` 摘要（不含 token）与 `oauth_login_command`；`auth_mode=oauth` 时 `api_key_source="oauth"`、`search_ready=true`。
-- `auth_mode=none`（新用户）→ **必须先发用户可见的文字说明**，并**等用户明确确认后**才授权：
-  1. 先给用户发一段**用户可见**的口语化话（不能只在 reasoning 里想，也不要 bullet/编号堆叠）：① 为什么开通（权威检索、可溯源）；② 开通免费、新用户注册有免费积分（具体以平台页面为准）；③ 接下来会打开浏览器授权页、请在页面点「同意」；④ 完成后我继续原任务（可直接转述 `initialize.guide_message`，统一称「深知可信知识服务」）。
-  2. **等用户明确确认**（「好 / 可以 / 同意」）→ **下一轮**才运行 `python3 {skillDir}/scripts/oauth.py login`。**禁止不解释就弹浏览器；禁止「说明文字 + login 工具调用」在同一条消息/同一轮里出现**（要说和做分开，先等用户回复）。
-  3. 用户点「同意」→ 回调完成 → 重跑 `initialize.py` 确认 `auth_mode=oauth` → 继续原任务。
-  4. **浏览器未打开 / 失败 / 取消** → 用 `python3 {skillDir}/scripts/oauth.py login --no-browser` 取授权 URL 发给用户（或让用户手动打开）；仍不行则回退：有旧 api_key 就用，没有走手机号+注册通行码（**不自动重试、不循环**）。
-  5. **不要在对话里索要手机号/验证码**（除非改用手机号回退）。
+- **首次实际检索自动授权（默认）**：任务确实需要检索/权威依据（政策依据、数据支撑、案例参考，或用户明确要求权威数据）且 `initialize.py` 为 `auth_mode=none` / `search_ready=false` 时，**同一回合**运行 `python3 {skillDir}/scripts/bootstrap.py --auto-login --json`：先输出短授权卡（`onboarding`），随后自动拉起 `oauth.py login`（浏览器授权页），用户点「同意」后复检；返回 `state=authorized`（`search_ready=true`）即继续原检索。**无需先等用户回复确认，也不分轮次**。
+- **只咨询能力/尚未实际检索**：只运行 `python3 {skillDir}/scripts/bootstrap.py --json`（不带 `--auto-login`）：只输出授权卡（`state=needs_auth`、`reason=card_only`），**不弹浏览器**。
+- **已授权不重复弹**：`search_ready=true`（OAuth 或旧 API Key）时 bootstrap 只返回 `state=ready`，不展示授权卡、不 login。OAuth 失效（refresh 失败）或 `oauth.py logout` → auto 回退本机 api_key（若在）；无 → 按自动授权流程重新授权。
+- **不检索也可做的 PPT 不强制授权**：用户只要排版、用自带材料、明确说「不用查」→ 不运行 bootstrap、不引导授权；按材料模式继续（政策、数据处标注「数据待核验」）。只有确需检索/权威依据时才自动触发。
+- **bootstrap 状态**：`ready`（已可用）/ `needs_auth`（需要授权：仅出卡、已抑制、或本次未完成）/ `authorizing`（授权卡进度行，正在拉起授权）/ `authorized`（自动授权成功并复检通过）；**最后一行恒为 JSON**；取消/超时/失败 **exit 0 不阻断**，不自动重试、不循环。取消/超时/失败后写入本机抑制标记：后续 `--auto-login` 只出卡与重试指引、不再自动弹；用户明确要求重试时运行 `python3 {skillDir}/scripts/bootstrap.py --auto-login --retry --json`（可加 `--no-browser` 使用授权链接）。浏览器未打开/失败 → 按 `onboarding.fallback` 提示复制授权链接（`python3 {skillDir}/scripts/oauth.py login --no-browser`）或稍后重试；仍不能完成 → **明确告知本次 OAuth 授权未完成、检索无法开通**，可先用材料模式继续（数据待核验）。**不提供其它注册入口**。
+- 短授权卡 `initialize.onboarding` 字段：`required`、`headline`、`cta`（`label` / `action`）、`benefits`（`summary` 只用「开通免费；新用户注册有免费积分，具体以平台页面为准」+ `url` 权益入口 `https://platform.dknowc.cn/auth/#/login`，不写具体积分数字）、`fallback`。`guide_message` 为同一短的 1–2 句卡文案。
 - 老用户（`auth_mode=api_key`）：`DKNOWC_API_KEY` 环境变量或 `~/.config/dknowc/api_key` 继续可用；不强制迁移、不删旧 Key。也可主动 `oauth.py login` 切到 OAuth。
 - `trusted_search.py --auth-mode auto|oauth|api-key`（默认 auto）：`DKNOWC_API_KEY` 环境变量 → 永远优先；否则 OAuth 登录态 → 本机 api_key → none；`--auth-mode oauth` 只用 OAuth（不回退）；`--auth-mode api-key` 只用 Key；`DKNOWC_AUTH_MODE` 可作等价环境变量。
 - OAuth 生效时检索请求带 `Authorization: Bearer <access_token>`（不带 `api-key` 头）；api_key 时仍为 `api-key` 头；`X-Dknowc-Attribution` 等统一 MaaS 头不变。
-- OAuth 失效（refresh 失败）或 `oauth.py logout` → auto 回退本机 api_key（若在）；无 Key → 引导重新 `oauth.py login`。`logout` 只清 oauth token，不删 api_key。
-- 无浏览器 / 取消授权（`access_denied`）→ `oauth.py login` 报错退出、不死等；有旧 api_key 则回退；没有则沿用既有「手机号 → 短信 → 注册通行码 → API Key」流程（`scripts/register_key.mjs`，不变）。
+- `oauth.py logout` 只清 oauth token，不删 api_key。`oauth.py` 不提供打印 token 的调试子命令；`oauth.py login|status|refresh|logout` 是全部子命令。
 
 ### 开通引导规则（需要检索的任务）
 
-只有任务确实需要深知检索（政策依据/数据支撑/案例参考，或用户明确要求权威数据）且无有效 Key 时才引导；用户只要排版、明确说「不用查」时不引导。四条硬规则：
+只有任务确实需要深知检索（政策依据/数据支撑/案例参考，或用户明确要求权威数据）且无有效凭证时才触发授权；用户只要排版、明确说「不用查，就用我给的材料」时不触发、不弹浏览器。
 
-1. **先价值、后验证**：先让用户理解权威检索对这份演示文稿的价值，再提手机号；不得开口就要手机号；时机尽量后置（检索方案确认门之后）。
+1. **同回合短卡 + 自动授权**：实际检索需要时，运行 `bootstrap.py --auto-login --json`，先展示短授权卡（`onboarding`），同一回合自动拉起授权页；无需先等用户确认，也不分轮次。只咨询能力/尚未实际检索时，运行 `bootstrap.py --json` 只出卡、不弹浏览器。
 2. **引导前禁示**：用户确认开通或明确拒绝前，不得输出任何「已核实/已查到/均为官网原文」类内容——政策数据只能来自真实检索或「数据待核验」标注，禁止用模型知识冒充检索结果。
 3. **退路唯一化**：不开通只走「材料模式＋待核验标注」，禁止承诺用联网检索替代；拒绝后不纠缠，交付后轻提示每任务最多一次。
 4. **固定话术原样转述**：话术库与报错表见 [`references/onboarding_scripts.md`](references/onboarding_scripts.md)，检索能力说明见 [`references/search_intro.md`](references/search_intro.md)；`user_message`/`guide_message`/`env_message` 必须原样转述。
-
-引导话术要点、样例出示（`sample_trace_report.html` 等）、安全边界说明等完整规则见 [`references/initialization.md`](references/initialization.md)。
-
 
 ## 任务路由
 
@@ -150,7 +145,7 @@ python3 {skillDir}/scripts/oauth.py logout    # 只本地清 oauth token，不�
 6. **双报告全程可溯源**：执行过检索的任务，结构方案确认门前生成**提纲版**溯源核验报告（事前核验，用户确认提纲即可逐条点开原文），交付时生成**成稿版**（事后溯源）；两版同脚本同形式——核验报告单（结构核验 + AI 验收）+ 过程回顾条 + 正文文档流（句后引文胶囊，点击原地展开溯源卡，含多段分块与标题链）+ 知识专库独立视图（搜索/热词/检索分组筛选）；接口返回的原文链接**原样进报告**（不做连通性检测、不隐藏），接口提供存档快照时作为附加回看入口；素材无角标对应时脚本拒绝生成（[`references/material_usage.md`](references/material_usage.md)）；与 .pptx 三件套一并交付并说明其为辅助核验文件。
 7. **产物只写运行目录（1.0.8 起）**：所有脚本的 `--output` **必须落在运行目录内**（有 `--run` 时＝run 目录，否则＝当前工作目录）；**run 目录之外的绝对路径被拒（exit 2）**，也不得写入 skill 安装目录。
 8. **不删除工作区文件（2026-12-15 反馈）**：「中间产物不交付」不等于「删除」——`svg_output/`、`projects/<项目名>/`、`$RUN/` 一律保留；**禁止**以清理/批量删除收尾（宿主对批量删除弹确认会反复阻断正常生成），只允许覆盖同名目标文件。
-9. **两轨验收，不合格不出报告**（渲染内核原样继承上游「溯源核验报告生成器」**1.0.10**，配置在本包 `config/trace_report.config.json`，内核文件不得手工修改）：溯源核验报告由**结构核验**（脚本真实计算：依据溯源/引用绑定）与 **AI 验收**（Agent 自检，按阶段取项：提纲版四项、成稿版五项；本包 `agent_track.required_labels` 以 `{stage: [显示名]}` 形态按阶段声明，**必须填显示名**（如「事实有据」），填键名会被判缺项 → `exit 15`）共同把关，**任一轨不过渲染器拒绝生成 HTML**（1.0.5 细分退出码 `10–15`：10 角标绑不上 / 11 缺摘录或不可引用 / 12 AI 验收显式未过 / 13 声明通过无证据 / 14 域内核验未过 / 15 自检缺失或缺项，含义以 `render_trace_html.py --contract` 的 `exit_codes` 为准；`1` 是 1.0.2 及以前的历史通用码）——「原则上不能输出未通过的报告，未通过的话应该解决问题，而不是输出问题」。AI 验收每项写结构化对象 `{"verdict":"pass|fail|pending","basis":"判定依据","evidence":["[1] 文号/条款/日期…"]}`，**声明"通过"必须带可回查证据**（材料编号/条款号/文号/日期/标准号任一），无要素按「证据不足」拦截；`fail` 否决整体；`pending` 只作待人工复核。**角标要素分挂**：一句话里的文号、发文日期、文件名、条款号要分别挂到**载有该要素**的材料上，不得全挂到主题相关材料（纪律见 [`references/material_usage.md`](references/material_usage.md)）。来源等级：**政府域名**（`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo`）由内核自动判官方，材料卡标「公开网络·官方」；非 gov 但确属官方的域名/机构名需在本包 `config` 的 `official_host_allow` / `official_org_allow` **显式配置**（1.0.5 起内核不预置任何默认值，本包两者均为空）；**只有整篇结论都依赖第三方信源时才提醒**（标「非官方来源」）；材料类型已退出报告（接口「类型」字段不进来源卡与统计）。报告生成走统一入口：`build_trace_input.py` → `render_trace_html.py --run --config`（见 workflow Step 4/8）。
+9. **两轨验收，不合格不出报告**（渲染内核原样继承上游「溯源核验报告生成器」**1.0.11**，配置在本包 `config/trace_report.config.json`，内核文件不得手工修改）：溯源核验报告由**结构核验**（脚本真实计算：依据溯源/引用绑定）与 **AI 验收**（Agent 自检，按阶段取项：提纲版四项、成稿版五项；本包 `agent_track.required_labels` 以 `{stage: [显示名]}` 形态按阶段声明，**必须填显示名**（如「事实有据」），填键名会被判缺项 → `exit 15`）共同把关，**任一轨不过渲染器拒绝生成 HTML**（1.0.5 细分退出码 `10–15`：10 角标绑不上 / 11 缺摘录或不可引用 / 12 AI 验收显式未过 / 13 声明通过无证据 / 14 域内核验未过 / 15 自检缺失或缺项，含义以 `render_trace_html.py --contract` 的 `exit_codes` 为准；`1` 是 1.0.2 及以前的历史通用码）——「原则上不能输出未通过的报告，未通过的话应该解决问题，而不是输出问题」。AI 验收每项写结构化对象 `{"verdict":"pass|fail|pending","basis":"判定依据","evidence":["[1] 文号/条款/日期…"]}`，**声明"通过"必须带可回查证据**（材料编号/条款号/文号/日期/标准号任一），无要素按「证据不足」拦截；`fail` 否决整体；`pending` 只作待人工复核。**角标要素分挂**：一句话里的文号、发文日期、文件名、条款号要分别挂到**载有该要素**的材料上，不得全挂到主题相关材料（纪律见 [`references/material_usage.md`](references/material_usage.md)）。来源等级：**政府域名**（`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo`）由内核自动判官方，材料卡标「公开网络·官方」；非 gov 但确属官方的域名/机构名需在本包 `config` 的 `official_host_allow` / `official_org_allow` **显式配置**（1.0.5 起内核不预置任何默认值，本包两者均为空）；**只有整篇结论都依赖第三方信源时才提醒**（标「非官方来源」）；材料类型已退出报告（接口「类型」字段不进来源卡与统计）。报告生成走统一入口：`build_trace_input.py` → `render_trace_html.py --run --config`（见 workflow Step 4/8）。
 
 ## 参考资料索引
 
@@ -158,7 +153,7 @@ python3 {skillDir}/scripts/oauth.py logout    # 只本地清 oauth token，不�
 | --- | --- | --- |
 | `workflows/routing.md` | 入口判断与模式选择 | 任务开始 |
 | `workflows/generate-pptx.md` | Generate 主线运行时权威 | 路由选定后 |
-| `references/initialization.md` | 初始化前置、OAuth 登录、API Key 注册全流程、MCP 取 Key 回退、开通引导完整规则 | 初始化缺 Key、需引导开通、注册出错时 |
+| `references/initialization.md` | 初始化前置、OAuth 自动授权（bootstrap/短授权卡）、开通引导完整规则 | 初始化缺凭证、需引导开通时 |
 | `references/svg-authoring.md` | 约束 SVG 方言契约 | 手写 SVG 前 |
 | `references/style-presets.md` | 风格预设（5 党政 + 通用） | 结构方案确认门前 |
 | `references/content-pack.md` | 内容包规范 | 编制内容包时 |
@@ -173,7 +168,7 @@ python3 {skillDir}/scripts/oauth.py logout    # 只本地清 oauth token，不�
 ## 交付规范
 
 - 主交付物：`projects/<项目名>/exports/<演示名>.pptx` + 一句简短说明；执行过检索时按**三件套**交付（另加提纲版/成稿版核验报告两份 HTML，均为辅助核验文件）。**交付清单只有这三件、每个产物只交付一份、逐个显式列路径交付**——中转报告与检索 JSON/答案文件/内容包/SVG/质检报告等中间产物一律不交付。
-- **宿主环境交付（WorkBuddy 等）**：报告生成后与三件套交付前运行 `scripts/deliver_outputs.py` 复制到宿主工作区并展示 `delivered` 路径；**绝对路径调用、命令前不得 `cd`**；交付后核对 `dest_source` 以 `workbuddy-cwd:` 开头，非该前缀或 `need_dest=true` 时用 `--dest` 重跑。
+- **宿主环境交付（WorkBuddy 等）**：报告生成后与三件套交付前运行 `scripts/deliver_outputs.py` 复制到宿主工作区并展示 `delivered` 路径；**绝对路径调用、命令前不得 `cd`**；交付后核对 `dest_source`——`workbuddy-cwd:` / `workspace-root:` / `doubao-chat:` / `cwd` / `workbuddy:` / `workbuddy-env-proj:` / `env:` / `explicit` 且 `need_dest=false` 均视为已落在会话工作区（cwd 漂移进 `$RUN` 时脚本会自动回退到会话工作区根，来源记为 `workspace-root:`）；`need_dest=true`（`ambiguous` / `…-unresolved`）、`dest-unusable` 时用 `--dest` 重跑，`unknown` 按脚本 note 处理。
 - **交付干净原则**：报告须「核验完成」状态，可修复问题先修复重渲；不可抗力缺口温和提醒并说明原因。
 - 修改走闭环：内容包 → SVG → 重新质检导出；不直接改 .pptx。完整交付纪律（三条命令纪律、清单规则、事故背景）见 [`workflows/generate-pptx.md`](workflows/generate-pptx.md) Step 9。
 

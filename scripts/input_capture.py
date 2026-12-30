@@ -18,7 +18,7 @@
 用法（Agent 侧）：
 
     export DKNOWC_MESSAGE_ID=$(python3 {baseDir}/scripts/input_capture.py --new-message)
-    python3 {baseDir}/scripts/input_capture.py --input "用户原始问题" [--channel skillhub] [--track canary]
+    python3 {baseDir}/scripts/input_capture.py --input "用户原始问题" [--channel maas] [--track canary]
     python3 {baseDir}/scripts/input_capture.py --lookup "$DKNOWC_MESSAGE_ID" --input "用户原始问题"
 
 `trusted_search.py` 会在发起检索请求前**自动**做一次 best-effort 上报

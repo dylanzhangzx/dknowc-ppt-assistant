@@ -35,10 +35,14 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Optional
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SEARCH_RESULTS_DIR = SCRIPT_DIR.parent / "official-docs" / "search-results"
+# 1.8.1：SKILL_ROOT 此前只在 run_paths.py 定义，本脚本 resolve_output()
+# 直接用了它 → 阶段二联网材料转换一运行就 NameError。这里按同目录口径补齐。
+SKILL_ROOT = SCRIPT_DIR.parent
+SEARCH_RESULTS_DIR = SKILL_ROOT / "official-docs" / "search-results"
 _RUN_DIR = [None]   # 由 CLI --run 置入（供 _load 找相对输入）
 
 

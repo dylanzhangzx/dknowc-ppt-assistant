@@ -49,7 +49,7 @@ import trust_digest  # 核验记录指纹（1.0.1，--verify-file 的失效检�
 # 1.0.4 契约出口（G1）：机器可读的版本/码表/阶段/labels 形态/脚本 SHA
 #    —— 纯只读，不改任何渲染或判定行为；`--contract` 输出 JSON 后直接退出。
 # ============================================================
-KERNEL_VERSION = "1.0.10"
+KERNEL_VERSION = "1.0.11"
 CONFIG_SCHEMA_VERSION = "1"
 KERNEL_SCRIPTS = (
     "render_trace_html.py",
@@ -591,6 +591,37 @@ def is_official_external(url: str, issuer: str = "", title: str = "") -> bool:
     return False
 
 
+def _collect_attachments(item: Dict[str, Any]) -> List[str]:
+    """收集接口段落附带的附件直链（扫描件/表格原件等），去重保序。"""
+    urls: List[str] = []
+    seen = set()
+
+    def _add(value: Any) -> None:
+        val = _safe_url(value)
+        if val and val not in seen:
+            seen.add(val)
+            urls.append(val)
+
+    raw = item.get("附件链接") or item.get("attachments")
+    if isinstance(raw, str):
+        _add(raw)
+    elif isinstance(raw, list):
+        for att in raw:
+            _add(att.get("url") if isinstance(att, dict) else att)
+    paragraphs = item.get("段落") or item.get("paragraphs") or item.get("content") or []
+    if isinstance(paragraphs, list):
+        for para in paragraphs:
+            if not isinstance(para, dict):
+                continue
+            atts = para.get("attachments") or para.get("附件") or []
+            if isinstance(atts, dict):
+                atts = [atts]
+            if isinstance(atts, list):
+                for att in atts:
+                    _add(att.get("url") if isinstance(att, dict) else att)
+    return urls
+
+
 def source_from_article(item: Dict[str, Any], index: int, segment: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     vo = item.get("vo") if isinstance(item.get("vo"), dict) else {}
     segment = segment or {}
@@ -712,6 +743,8 @@ def source_from_article(item: Dict[str, Any], index: int, segment: Optional[Dict
     # 快照是接口自带的存档副本，统一作为附加回看入口展示（2026-10-08 起不再做
     # 链接活性探测，原文链接原样进报告；快照仅做本地格式校验，不发网络请求）。
     source["snapshot"] = first_str(item.get("快照链接"), item.get("snapshot"), item.get("screenShotPath"))
+    # 附件直链（段落级 attachments）：摘录来自扫描 PDF/附件时提供可点回看入口
+    source["attachments"] = _collect_attachments(item)
     # 发布日期可信度（实测：「高」=模型治理入库、标题模型精抽；「较高」=门户抓取、标题规则提取）
     source["conf"] = first_str(item.get("发布日期可信度"), item.get("可信度"), item.get("confidence"))
     # 材料类型只用于卡片左侧色条（内部样式），不再作为文字标签展示，也不再参与统计（1.0.2）。
@@ -719,7 +752,8 @@ def source_from_article(item: Dict[str, Any], index: int, segment: Optional[Dict
     source["type_key"] = key
     source["type_css"] = css
     live_url = bool(source["url"] and source["url"] != "接口未返回")
-    source["has_link"] = live_url or bool(source["policy_url"]) or bool(source["snapshot"])
+    source["has_link"] = (live_url or bool(source["policy_url"]) or bool(source["snapshot"])
+                          or bool(source["attachments"]))
     # 核验状态只看结构：摘录可比对且材料可引用。原文链接死活与快照有无是回看通道问题，
     # 不影响核验结论；"引用是否被核验通过"这类内容判断不由脚本采信（1.0.2 归 AI 轨）。
     source["verified"] = bool(source["excerpt"]) and source["citable"]
@@ -1259,7 +1293,7 @@ def compute_verification(answer: str, sources: List[Dict[str, str]], payload: Di
     _label_parts = []
     if overall_passed and missing_links:
         # 摘录可比对、结论成立，但确有材料无回看通道时，顶部表述要与事实一致
-        _label_parts.append(f"{len(missing_links)} 条依据无原文或存档快照可回看")
+        _label_parts.append(f"{len(missing_links)} 条依据不可回看")
     if overall_passed and _pending_n:
         _label_parts.append(f"{_pending_n} 项待复核")
     if overall_passed:
@@ -1645,11 +1679,65 @@ def citation_snippet(block_text: str, start: int, end: int) -> Dict[str, str]:
     return {"p": prev, "h": hit or _clean(text), "n": nxt}
 
 
+_CITE_SIM_STRIP_RE = re.compile(r"[\s，。；：、！？!?,.;:\-—–（）()\[\]【】「」『』《》\"'“”‘’<>/]+")
+
+_CITE_SIM_MIN = 0.30  # 原文句与正文被引句的最低字面相似度；低于视为未定位，不拿首句/无关句冒充原文
+
+
+def _citation_sim(a: str, b: str) -> float:
+    """两句的字面相似度（0-1）：去标点后比较，含子串直接判 1，否则取字符二元组重合度。"""
+    na = _CITE_SIM_STRIP_RE.sub("", str(a or "")).lower()
+    nb = _CITE_SIM_STRIP_RE.sub("", str(b or "")).lower()
+    if not na or not nb:
+        return 0.0
+    if na in nb or nb in na:
+        return 1.0
+    ga = {na[i:i + 2] for i in range(len(na) - 1)}
+    gb = {nb[i:i + 2] for i in range(len(nb) - 1)}
+    if not ga or not gb:
+        return 0.0
+    inter = len(ga & gb)
+    return 0.5 * inter / min(len(ga), len(gb)) + 0.5 * inter / len(ga | gb)
+
+
+def source_citation_snippet(source_text: str, claim: str = "") -> Dict[str, str]:
+    """从**来源原文摘录**里取与正文被引句最贴近的「原句 + 上句 + 下句」。
+
+    弹窗「原文依据 · 被引句」必须来自来源原文；此前直接拿正文答案块切句，
+    模型改写/试算句会被当成原文展示。这里改为在原文摘录内按相似度定位原句。
+    最高相似度低于 _CITE_SIM_MIN 时返回空 h（由弹窗显示「未定位到」并提示看来源卡）；
+    无 claim 或来源文本为空同样返回空，**不得拿来源首句冒充被引句**。
+    """
+    text = str(source_text or "").strip()
+    if not text:
+        return {"p": "", "h": "", "n": ""}
+    starts, ends = _cite_sentence_bounds(text)
+    sents = [s for s in (_clean_citation_text(text[s:e], strip_cites=True)
+                         for s, e in zip(starts, ends)) if s]
+    claim_clean = re.sub(r"\[\d+\]", "", str(claim or ""))
+    if not sents or not claim_clean:
+        return {"p": "", "h": "", "n": ""}
+    best = -1.0
+    best_idx = -1
+    for i, sent in enumerate(sents):
+        score = _citation_sim(sent, claim_clean)
+        if score > best:
+            best, best_idx = score, i
+    if best_idx < 0 or best < _CITE_SIM_MIN:
+        return {"p": "", "h": "", "n": ""}
+    return {
+        "p": sents[best_idx - 1] if best_idx > 0 else "",
+        "h": sents[best_idx],
+        "n": sents[best_idx + 1] if best_idx + 1 < len(sents) else "",
+    }
+
+
 def citation_claim(block_text: str, start: int, end: int) -> str:
     """1.0.10 rev4（方案 A）：取「正文引用处」——该 [n] 所在的完整正文句（保留 [n] 角标）。
 
-    与 citation_snippet 同一套切句/清洗逻辑（同一个 match.string），所以正文句与
-    原文被引句一定来自同一次角标匹配。"""
+    与 citation_snippet 同一套切句/清洗逻辑（同一个 match.string）。
+    原文依据（被引句）另由 source_citation_snippet 从来源原文摘录中定位，
+    避免把正文改写句当成原文。"""
     text = str(block_text or "")
     # 「正文引用处」用整句（。！？换行），不在分号/顿号处切——否则点到的是半句话。
     starts = [0]
@@ -1767,20 +1855,21 @@ def parse_answer_blocks(answer: str, valid_ids: set, chip_map: Optional[Dict[str
             if cid in chip_map:
                 # 行内只保留一个可点击的引用编号；点编号弹出该来源的引用卡，
                 # 完整摘录统一放知识专库，不再在正文里塞标题胶囊和全部段落。
-                # 1.0.10（反馈-512）：把「被引句 + 上下句」挂在角标上，弹窗只展示这几句并高亮被引句
-                # 1.0.10 rev2：match.string 才是实际被搜索的文本（render_inline_markdown 已把
-                # **加粗** 转成 <strong> 等；表格里是**单个单元格**）——用它切句，坐标才准，
-                # 不会把 Markdown 语法/表格管道带进弹窗，也不会错位到上一句。
-                _snip = citation_snippet(match.string if match.string is not None else block_text,
-                                         match.start(), match.end())
-                _snip_attr = ""
-                if _snip.get("h"):
-                    _snip_attr = f' data-snip="{esc(json.dumps(_snip, ensure_ascii=False))}"'
                 # 1.0.10 rev4（方案 A）：把「正文引用处」整句（含 [n]）挂 data-claim，
                 # 弹窗顶部先展示它，再展示原文依据——正文句 ↔ 原文句一眼对应。
                 _claim = citation_claim(match.string if match.string is not None else block_text,
                                         match.start(), match.end())
                 _claim_attr = f' data-claim="{esc(_claim)}"' if _claim else ""
+                # 「原文依据 · 被引句」必须取自来源原文摘录（不是正文答案句）：
+                # 否则模型改写/试算句会被当成原文展示，正文句与原文句也失去对照意义。
+                _jb = chip_map.get(cid) or {}
+                _src_text = "\n".join((seg.get("text") or "") for seg in (_jb.get("segments") or [])).strip()
+                if not _src_text:
+                    _src_text = _jb.get("excerpt") or ""
+                _snip = source_citation_snippet(_src_text, _claim)
+                _snip_attr = ""
+                if _snip.get("h"):
+                    _snip_attr = f' data-snip="{esc(json.dumps(_snip, ensure_ascii=False))}"'
                 return (f'<sup class="cite"><a class="cite-link" href="#src-{esc(cid)}" '
                         f'data-cite="{esc(cid)}"{_snip_attr}{_claim_attr} title="查看引用依据 [{esc(cid)}]">[{esc(cid)}]</a></sup>')
             # 未绑定角标（无对应材料）：红色数字警示，绝不按位置猜测
@@ -1920,7 +2009,8 @@ def build_chip_data(sources: List[Dict[str, str]]) -> Dict[str, Dict[str, str]]:
     return chip_map
 
 
-def render_source_links(url: str, policy_url: str = "", snapshot: str = "") -> str:
+def render_source_links(url: str, policy_url: str = "", snapshot: str = "",
+                        attachments: Optional[List[str]] = None) -> str:
     """链接区：原文可回看 / 无源网址但有快照。接口返回的链接原样展示（不做活性探测，
     2026-10-08 起）；快照是接口对原文的存档副本，文案如实标注。"""
     links = []
@@ -1929,6 +2019,11 @@ def render_source_links(url: str, policy_url: str = "", snapshot: str = "") -> s
     # 有哪个显示哪个：快照统一展示"查看存档全文"，不做原文失效的状态解释
     if _safe_url(snapshot):
         links.append(f'<a class="snap" href="{esc(_safe_url(snapshot))}" target="_blank" rel="noopener">查看存档全文 ↗</a>')
+    # 附件直链：摘录来自附件（扫描 PDF / 表格原件）时提供直接回看入口
+    for att in (attachments or [])[:5]:
+        safe_att = _safe_url(att)
+        if safe_att:
+            links.append(f'<a class="att" href="{esc(safe_att)}" target="_blank" rel="noopener">查看附件 ↗</a>')
     # 回看通道只有原网址与快照（2026-09-29 起：外链知识专库属老能力，已移除）
     if not links:
         return ""
@@ -1946,7 +2041,15 @@ def render_verify_panel(v: Dict[str, Any]) -> str:
                               f'<ul>{_items}</ul></details>')
     ov = v["overall"]
     state = "ok" if ov["passed"] else "fail"
-    stamp = '<span class="v-stamp">已核验</span>' if ov["passed"] else '<span class="v-stamp bad">核验未通过</span>'
+    _missing_n = len((v.get("traceability") or {}).get("missing_links") or [])
+    # 反馈-0617 产品口径（2026-12-30）：整体仍按「已核验（N 条依据不可回看）」通过（缺回看是软项），
+    # 有不可回看项时不再另挂一个无条件的「已核验」徽标，避免读起来像全部已可回看。
+    if ov["passed"] and not _missing_n:
+        stamp = '<span class="v-stamp">已核验</span>'
+    elif ov["passed"]:
+        stamp = ''
+    else:
+        stamp = '<span class="v-stamp bad">核验未通过</span>'
     reasons_html = ""
     if ov["reasons"]:
         reasons_html = '<div class="v-reasons">' + "；".join(esc(r) for r in ov["reasons"]) + "</div>"
@@ -1958,17 +2061,17 @@ def render_verify_panel(v: Dict[str, Any]) -> str:
                    '<span class="d">未识别到来源文章</span></div>')
     elif tr["passed"] == tr["total"] and not n_no_link:
         tr_html = (f'<div class="vi"><span class="s ok">✓ 依据溯源 {tr["passed"]}/{tr["total"]}</span>'
-                   f'<span class="d">每条素材摘录可比对，原文或存档快照可回看</span></div>')
+                   f'<span class="d">每条素材摘录可比对，原文、存档快照或附件可回看</span></div>')
     elif tr["passed"] == tr["total"]:
         # 软提醒：缺原文链接不改变“已核验”，但要点名无法回看的条数。
         tr_html = (f'<div class="vi"><span class="s warn">◐ 依据溯源 {tr["passed"]}/{tr["total"]}</span>'
-                   f'<span class="d">{n_no_link} 条没有原文链接或存档快照、无法回看</span></div>')
+                   f'<span class="d">{n_no_link} 条依据不可回看</span></div>')
     else:
         detail = f'待补摘录 {len(tr.get("missing_excerpts") or [])} 条'
         if tr.get("uncitable"):
             detail += f'；不可引用 {len(tr["uncitable"])} 条'
         if n_no_link:
-            detail += f'；{n_no_link} 条无原文链接或快照'
+            detail += f'；{n_no_link} 条依据不可回看'
         tr_html = (f'<div class="vi"><span class="s warn">◐ 依据溯源 {tr["passed"]}/{tr["total"]}</span>'
                    f'<span class="d">{detail}</span></div>')
 
@@ -2216,7 +2319,10 @@ def render_section_cards(sections: List[Dict[str, Any]], sources: List[Dict[str,
                     text = f"本章引用 {len(sec_cites)} 处 · {len(_bad)} 条不可作依据"
                 else:
                     state = ""
+                    _sec_missing = sum(1 for s in _sec_sources if not s.get("has_link"))
                     text = f"本章引用 {len(sec_cites)} 处 · 已核验"
+                    if _sec_missing:
+                        text += f"（{_sec_missing} 条依据不可回看）"
                 badge_html = f'<span class="sec-badge {state}">{esc(text)}</span>'
             parts.append(f'<section class="chapter" id="{id_prefix}-{sec_idx}">'
                          f'<header class="ch-head"><h2>{esc(chapter_title)}</h2>{badge_html}</header>')
@@ -2314,14 +2420,15 @@ def render_source_card(source: Dict[str, str], for_print: bool = False) -> str:
     elif source.get("verified"):
         # 1.0.2：来源卡只标结构状态（有可展开摘录、材料可引用），不标"内容核验通过"——
         # 内容是否被原文支持由 AI 验收判定，脚本不背书。
-        note = source.get("verify_note") or "摘录可比对，原文或存档快照可回看"
+        note = source.get("verify_note") or "摘录可比对，原文、存档快照或附件可回看"
         vk = f'<span class="sc-vk ok" title="{esc(note)}">✓ 可作为正文依据</span>'
         note_html = f'<div class="sc-vnote">{esc(short(note, 90))}</div>' if source.get("verify_note") else ""
     else:
         reason = "待补原文链接" if not source.get("has_link") else "待补摘录"
         vk = f'<span class="sc-vk warn">◐ {reason}</span>'
         note_html = ""
-    links = render_source_links(source.get("url"), source.get("policy_url", ""), source.get("snapshot", ""))
+    links = render_source_links(source.get("url"), source.get("policy_url", ""),
+                                source.get("snapshot", ""), source.get("attachments") or [])
     # 关键性行：有文号（接口 policyFiles 匹配）时"文号 · 发文机构/来源 · 日期"，否则"发文机构/来源 · 日期"。
     # 文号必须是标准格式——机关公文"〔年份〕序号"（如"…〔2022〕81号"）、公告/令类"第X号"
     # （如"…公告2023年第19号""主席令…号""国务院令…号"，含汉字数字）；
@@ -2368,6 +2475,7 @@ def render_process_bar(stats: Dict[str, Any], verification: Dict[str, Any]) -> s
     """过程回顾条：静态回放真实流程。无思考流数据，不做"深度思考"步骤。"""
     ov = verification["overall"]
     tr = verification["traceability"]
+    _ov_label = str(ov.get("label") or ("已核验" if ov["passed"] else "核验未通过"))
     first_query = stats["conds"][0]["key"] if stats["conds"] else ""
     # 步骤一标题按接口通道拆分（检索来源/公开网络/宿主 WebSearch 是不同通道，不混计）；
     # 无通道信息（历史 JSON）时退回"通用检索 N 路"
@@ -2393,7 +2501,7 @@ def render_process_bar(stats: Dict[str, Any], verification: Dict[str, Any]) -> s
         step1_sub = str((CONFIG.get("channels") or {}).get("step1_fallback") or "通用检索")
     step4_state = "done" if ov["passed"] else "bad"
     step4_icon = "✓" if ov["passed"] else "!"
-    step4_label = "已核验" if ov["passed"] else "核验未通过"
+    step4_label = _ov_label
     step4_sub = (
         "结论：正文依据逐条对过来源（公开网络材料已标注非官方来源）"
         if ov["passed"] and stats.get("external_materials")
@@ -2412,7 +2520,7 @@ def render_process_bar(stats: Dict[str, Any], verification: Dict[str, Any]) -> s
 
     # 1.0.10（反馈-511）：四步都可展开（原只有第 1 步可点）；表头带总体状态 + 「查看检索记录」入口
     verdict_cls = "ok" if ov["passed"] else "bad"
-    verdict_text = "已核验" if ov["passed"] else "核验未通过"
+    verdict_text = _ov_label
     rn_line = (f'<div class="pd-row"><b>研究资料</b><span>{rn_bits}</span></div>'
                if rn_bits else "")
     det1 = detail_rows
@@ -2421,7 +2529,7 @@ def render_process_bar(stats: Dict[str, Any], verification: Dict[str, Any]) -> s
     _tr = tr or {}
     det3 = (f'<div class="pd-row"><b>依据溯源</b><span>{_tr.get("passed", 0)}/{_tr.get("total", 0)} 条可比对'
             f' · 不可引用 {len(_tr.get("uncitable") or [])} 条 · 缺摘录 {len(_tr.get("missing_excerpts") or [])} 条'
-            f' · 缺原文/快照 {len(_tr.get("missing_links") or [])} 条</span></div>')
+            f' · 不可回看 {len(_tr.get("missing_links") or [])} 条</span></div>')
     _sc = verification.get("self_check") or {}
     _reason = "；".join(ov.get("reasons") or []) or "无阻断原因"
     det4 = (f'<div class="pd-row"><b>核验结论</b><span>{esc(verdict_text)} · AI 验收 {_sc.get("passed", 0)}/{_sc.get("total", 0)}'
@@ -3262,9 +3370,10 @@ PAGE_JS = """
     $$("a.cite-link").forEach(function (a) {
       if (a.getAttribute("data-cite") !== String(id)) return;
       var raw = a.getAttribute("data-snip");
-      if (!raw) return;
-      var sn;
-      try { sn = JSON.parse(raw); } catch (e) { return; }
+      var sn = { p: "", h: "", n: "" };
+      if (raw) {
+        try { sn = JSON.parse(raw) || sn; } catch (e) { sn = { p: "", h: "", n: "" }; }
+      }
       out.push({ claim: a.getAttribute("data-claim") || "", sn: sn, el: a });
     });
     return out;
@@ -3320,7 +3429,7 @@ PAGE_JS = """
       var c = elText("div", "cite-other-claim", "");
       fillClaimWithCites(c, u.claim);
       item.appendChild(c);
-      item.appendChild(elText("div", "cite-other-hit", "原文：" + (u.sn.h || "")));
+      item.appendChild(elText("div", "cite-other-hit", "原文：" + (u.sn.h || "（未定位到对应原句）")));
       det.appendChild(item);
     });
     return det;
@@ -3353,13 +3462,14 @@ PAGE_JS = """
       if (orig) {
         var oa = orig.cloneNode(true);
         oa.className = "cite-origlink";
-        oa.textContent = (oa.textContent.indexOf("存档") >= 0) ? "查看存档全文 ↗" : "查看原文 ↗";
+        oa.textContent = (oa.textContent.indexOf("存档") >= 0) ? "查看存档全文 ↗"
+          : (oa.textContent.indexOf("附件") >= 0 ? "查看附件 ↗" : "查看原文 ↗");
         src.appendChild(oa);
       }
       body.appendChild(src);
       body.appendChild(elText("div", "cite-label", "原文依据 · 被引句"));
-      body.appendChild(elText("blockquote", "cite-hit", u.sn.h || ""));
-      body.appendChild(buildCtxDetails(u.sn));
+      body.appendChild(elText("blockquote", "cite-hit", u.sn.h || "（未定位到对应原句，请展开下方「来源卡与完整摘录」查看）"));
+      if (u.sn.h) body.appendChild(buildCtxDetails(u.sn));
       if (usages.length > 1) body.appendChild(buildOthers(usages, cur));
       var det = document.createElement("details");
       det.className = "cite-full";
@@ -3682,9 +3792,23 @@ def render_html(payload: Dict[str, Any], title: str, answer_override: str = "", 
         for key, html in (jb.pop("_tables", {}) or {}).items():
             jb_tables[key] = html
     doc_title, sections = group_sections(blocks)
-    display_title = doc_title or title
+    display_title = (doc_title or title or "").strip()
+    _prefix_text = brand_text("report_title_prefix") or "溯源核验报告"
+    _default_titles = {brand_text("default_page_title"), _prefix_text, "溯源核验报告"}
+    _default_titles.discard("")
+    # 1.0.11（反馈-0603）：标题落到默认名（溯源核验报告）时回退为原问题，避免
+    # 「溯源核验报告：溯源核验报告」这种重复标题；正文标题自带前缀时先剥掉，只留一份前缀。
+    if display_title in _default_titles:
+        _fallback_title = (question_override or "").strip() or extract_question(payload)
+        if _fallback_title:
+            display_title = _fallback_title
+    if display_title.startswith(_prefix_text + "："):
+        display_title = display_title[len(_prefix_text) + 1:].strip()
     stage_suffix = f"（{stage_label}）" if stage_label else ""
-    report_title = f"{brand_text('report_title_prefix')}：{display_title}{stage_suffix}"
+    if display_title and display_title != _prefix_text:
+        report_title = f"{_prefix_text}：{display_title}{stage_suffix}"
+    else:
+        report_title = f"{display_title or _prefix_text}{stage_suffix}"
     # 正文页：同一份正文去掉全部角标/引文胶囊，输出干净正式内容（核验内容归"溯源核验报告"页）
     clean_blocks, _ = parse_answer_blocks(answer, {s["id"] for s in sources}, chip_map, strip_cites=True)
     _, clean_sections = group_sections(clean_blocks)

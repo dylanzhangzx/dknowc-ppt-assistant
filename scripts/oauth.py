@@ -17,7 +17,6 @@ CLI：
     python3 scripts/oauth.py status             # 登录态摘要（不打印 token）
     python3 scripts/oauth.py refresh            # 强制刷新一次
     python3 scripts/oauth.py logout             # 本地清 oauth token（不动 api_key）
-    python3 scripts/oauth.py token              # 打印可用 access token（调试用）
 """
 from __future__ import annotations
 
@@ -164,11 +163,15 @@ def save_state(data: dict) -> None:
             os.chmod(path, 0o600)
         except OSError:
             pass
-    except Exception:
+    except Exception as exc:
         try:
             os.unlink(tmp)
         except OSError:
             pass
+        if isinstance(exc, OSError):
+            raise OAuthError(
+                f"OAuth 登录态写盘失败：{exc}；本次授权未完成，请检查 ~/.config/dknowc 目录权限后重试 python3 scripts/oauth.py login。"
+            ) from exc
         raise
 
 
@@ -360,16 +363,27 @@ def ensure_token(skew: int = 90) -> Optional[str]:
 
 
 def is_logged_in() -> dict:
-    """登录态摘要（不打印 token 明文）。"""
+    """登录态摘要（不打印 token 明文）。
+
+    1.8.1：access token 到期但仍有 refresh_token 时仍算**已登录**——
+    `ensure_token()` 会在跨进程锁内自动刷新，两处口径必须一致；此前只看 expires_at，
+    initialize 会误报 logged_in=false / auth_mode=none / search_ready=false，Agent 据此
+    跳过检索与核验（实测 expires_in_seconds=-82、has_refresh=true 时复现）。
+    """
     st = load_state()
     t = tokens_of(st)
     exp = int(t.get("expires_at") or 0)
     cur = _is_current_client(st)
+    now = int(time.time())
+    has_access = bool(cur and t.get("access_token"))
+    has_refresh = bool(cur and t.get("refresh_token"))
+    access_valid = has_access and exp > now
     return {
-        "logged_in": bool(cur and t.get("access_token")) and exp > int(time.time()) - 0,
-        "has_refresh": bool(cur and t.get("refresh_token")),
+        "logged_in": has_access and (access_valid or has_refresh),
+        "has_refresh": has_refresh,
+        "access_expired": has_access and not access_valid,
         "expires_at": exp,
-        "expires_in_seconds": exp - int(time.time()) if cur else 0,
+        "expires_in_seconds": exp - now if cur else 0,
         "client_id": st.get("client_id") if cur else CLIENT_ID,
         "scope": st.get("scope") if cur else SCOPE,
         "state_file": str(state_path()),
@@ -446,14 +460,14 @@ def login(open_browser: bool = True, timeout: int = TIMEOUT) -> dict:
         try:
             opened = webbrowser.open(url)
             if not opened:
-                print("未能自动打开浏览器：请复制上面的链接到浏览器打开；若没有浏览器，请改用手机号+API Key 登录。", file=sys.stderr)
+                print("未能自动打开浏览器：请复制上面的链接到浏览器打开；若无法完成授权，请重试 python3 scripts/oauth.py login。", file=sys.stderr)
         except Exception:
-            print("自动打开浏览器失败：请复制上面的链接；若没有浏览器，请改用手机号+API Key 登录。", file=sys.stderr)
+            print("自动打开浏览器失败：请复制上面的链接；若无法完成授权，请重试 python3 scripts/oauth.py login。", file=sys.stderr)
     else:
-        print("未自动打开浏览器（--no-browser）：请复制上面的链接到浏览器打开；若无法使用浏览器，请改用手机号+API Key 登录。")
+        print("未自动打开浏览器（--no-browser）：请复制上面的链接到浏览器打开；若无法完成授权，请重试 python3 scripts/oauth.py login。")
     try:
         if not done.wait(timeout):
-            raise TimeoutError(f"等待浏览器授权超时（{timeout} 秒）。请重试 python3 scripts/oauth.py login（或 --no-browser 复制链接），若无法使用浏览器请改用手机号+API Key 登录。")
+            raise TimeoutError(f"等待浏览器授权超时（{timeout} 秒）。超时后需重新发起登录：python3 scripts/oauth.py login（旧授权链接已失效）；若无法完成授权，请重试 python3 scripts/oauth.py login。")
     finally:
         server.shutdown()
         server.server_close()
@@ -466,19 +480,13 @@ def login(open_browser: bool = True, timeout: int = TIMEOUT) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="深知可信知识服务 OAuth 登录（固定 Public Client，PKCE S256）")
-    ap.add_argument("cmd", choices=["login", "status", "refresh", "logout", "token"])
+    ap.add_argument("cmd", choices=["login", "status", "refresh", "logout"])
     ap.add_argument("--no-browser", action="store_true", help="login 不自动打开浏览器，只打印授权 URL")
     ap.add_argument("--timeout", type=int, default=TIMEOUT)
     args = ap.parse_args(argv)
     try:
         if args.cmd == "status":
             print(json.dumps(is_logged_in(), ensure_ascii=False, indent=2)); return 0
-        if args.cmd == "token":
-            tok = ensure_token()
-            if not tok:
-                print("未登录或已过期且无法刷新，请先运行：python3 scripts/oauth.py login", file=sys.stderr)
-                return 2
-            print(tok); return 0
         if args.cmd == "refresh":
             refresh()
             print(json.dumps(is_logged_in(), ensure_ascii=False, indent=2)); return 0

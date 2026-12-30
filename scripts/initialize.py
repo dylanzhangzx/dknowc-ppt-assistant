@@ -12,8 +12,12 @@ Public 版统一只从环境变量 DKNOWC_API_KEY 读取 API Key。
 - `ready` 只表示基础运行环境（python3）就绪。
 - `search_ready` 表示可调用深知可信检索（OAuth 登录态 或 API Key 已配置；检索走标准库 urllib，不依赖 requests）。
 - `pptx_ready` 表示可直接执行 SVG→PPTX 编译导出（python-pptx 可用；XlsxWriter 为可选增强）。
+  1.8.1：同一判据的顶层别名 `export_ready` —— 顶层 `ready` 只代表基础链路，
+  导出就绪一律看 `export_ready` / `pptx_ready`，避免把 `ready=true` 误读成可导出 PPTX。
   依赖缺失时首选 `python3 -m pip install python-pptx XlsxWriter`，也可用
   `uv run --with python-pptx --with XlsxWriter python3 ...` 隔离提供（需已装 uv 且能联网）；
+  受 PEP 668（externally-managed-environment）保护的环境 pip 会拒绝安装，改用 `uv run --with …`
+  或虚拟环境（见 references/initialization.md「依赖清单」）。
   此时素材检索与 SVG 创作不受影响。
 
 闸门契约（2026-12-10 统一，见《initialize 契约统一样本 v2》D-1a）：
@@ -56,6 +60,32 @@ UPDATE_TARGET_NAME = "深知可信PPT"  # 目录登记的目标包 SKILL.md name
 UPDATE_CACHE_TTL_SECONDS = 24 * 3600
 UPDATE_TIMEOUT_SECONDS = 3
 ENV_STATE_PATH = SKILL_ROOT / "config" / "environment_state.json"
+MAAS_PLATFORM_URL = "https://platform.dknowc.cn/auth/#/login"
+
+# 方案二（2026-12-30）：短授权卡统一 schema（五线共用）。benefits 只写模糊口径，
+# 不写具体积分数字；权益入口用既有 MAAS_PLATFORM_URL（不写根域）。
+ONBOARDING_HEADLINE = "还差一步：授权「深知可信知识服务」后即可开始"
+ONBOARDING_BENEFITS_SUMMARY = "开通免费；新用户注册有免费积分，具体以平台页面为准"
+ONBOARDING_FALLBACK = "浏览器没有打开？可复制授权链接到浏览器打开，或稍后重试。"
+
+
+def build_onboarding(configured: bool) -> dict:
+    """短授权卡：未配置凭证时 required=true；已就绪时 required=false、其余字段为 null。"""
+    if configured:
+        return {
+            "required": False,
+            "headline": None,
+            "cta": None,
+            "benefits": None,
+            "fallback": None,
+        }
+    return {
+        "required": True,
+        "headline": ONBOARDING_HEADLINE,
+        "cta": {"label": "立即授权", "action": "oauth_login"},
+        "benefits": {"summary": ONBOARDING_BENEFITS_SUMMARY, "url": MAAS_PLATFORM_URL},
+        "fallback": ONBOARDING_FALLBACK,
+    }
 
 PLACEHOLDER_KEYS = {
     "",
@@ -137,9 +167,11 @@ def check_api_key_config():
         "api_key_configured": False,
         "api_key_env": API_KEY_ENV,
         "api_key_source": None,
-        "api_key_hint": "未检测到可用凭证。请先向用户说明并征得明确同意后，再运行 python3 scripts/oauth.py login 完成 OAuth 授权"
-                       "（本机回环回调，点「同意」即可）；如无法使用浏览器，可沿用手机号+注册通行码获取 API Key，"
-                       "或配置环境变量 DKNOWC_API_KEY / 本机 ~/.config/dknowc/api_key。",
+        "api_key_hint": "未检测到可用凭证。任务确需检索/权威依据时，运行 python3 scripts/bootstrap.py --auto-login --json："
+                       "先输出短授权卡，同一回合自动拉起 OAuth 授权页（点「同意」即可）并复检；"
+                       "仅咨询能力时运行 python3 scripts/bootstrap.py --json 只出卡、不弹浏览器。"
+                       "浏览器未打开可运行 python3 scripts/oauth.py login --no-browser 复制授权链接后重试；"
+                       "仍无法完成请告知本次 OAuth 授权未完成（不提供其它注册入口）。已有旧凭证时也可配置环境变量 DKNOWC_API_KEY / 本机 ~/.config/dknowc/api_key。",
         "auth_mode": "none",
         "oauth": oauth_info,
     }
@@ -409,21 +441,18 @@ def check_environment():
     if search_blocking_issues:
         search_note = (
             "未检测到可用的深知可信凭证（OAuth 登录态或 API Key），素材检索当前不可用；"
-            "可运行 python3 scripts/oauth.py login 在浏览器授权后重试；"
+            "任务确需检索/权威依据时运行 python3 scripts/bootstrap.py --auto-login --json 自动完成 OAuth 授权；"
+            "仅咨询能力时运行 python3 scripts/bootstrap.py --json 只展示授权卡；"
             "PPT 仍可用用户自带材料制作（材料模式免检索），只是政策依据与数据无法溯源核验。"
         )
     else:
         search_note = None
 
-    # guide_message：需要检索但尚无凭证时给用户的 OAuth 引导话术（对齐 trusted-search 1.9.0 定稿：
-    # 口语化 4 段；统一称「深知可信知识服务」；不 bullet/编号；新积分口径；已删退路末句）。
-    # Agent 必须先原样转述给用户看，**等用户明确回复同意（好/可以/同意）后**下一轮才运行
-    # oauth.py login；禁止不解释就弹浏览器；禁止说明与 login 同轮工具调用。
+    # guide_message（方案二）：短授权卡（1–2 句），配合 onboarding 正文字段使用。
+    # 首次实际检索由 bootstrap.py --auto-login --json 同回合自动拉起 OAuth；不再要求先等用户确认。
     guide_message = None if config_status["api_key_configured"] else (
-        "还没开通「深知可信知识服务」的授权。\n\n"
-        "这份汇报 PPT 要引用政策原文、权威数据，普通搜索给不了可靠依据。开通后能查到有原文出处的政策法规、标准依据和数据案例，每条都能点开原文；还能把权威数据做成可编辑的原生图表，并生成带 AI 自验收的溯源核验报告，逐句核对引用与原文，结论有据可查。\n\n"
-        "开通免费；新用户注册有免费积分（具体以平台页面为准）。\n\n"
-        "同意的话回我一句「好」，我在浏览器打开授权页，你点「同意」就行——不用在对话里发手机号或验证码；页面尚未登录会提示登录，已有账号直接登录。授权完成后我接着做。"
+        "还差一步：授权「深知可信知识服务」后即可开始。"
+        "开通免费；新用户注册有免费积分，具体以平台页面为准。"
     )
     # env_message：依赖缺失时给用户的统一话术——用「小组件」等通俗说法（requests/python-pptx 等组件名
     # 对用户无理解价值）；就绪时不输出环境话题。多 Python 环境下检测口径以 python_executable 为准。
@@ -454,6 +483,8 @@ def check_environment():
         "auth_mode": config_status.get("auth_mode", "none"),
         "oauth": config_status.get("oauth"),
         "oauth_login_command": "python3 scripts/oauth.py login",
+        # 方案二：短授权卡（required/headline/cta/benefits/fallback）；已就绪时 required=false
+        "onboarding": build_onboarding(config_status["api_key_configured"]),
         # 契约 1.5：search_ready ⇔ (search_blocking_issues == [] ∧ api_key_configured)。
         # 不再与 python3_available 相与——python3 缺失已由 blocking_issues/ready 表达，
         # 混进来会破坏契约不变式（枚举里也没有对应的检索阻断项）。
@@ -462,17 +493,22 @@ def check_environment():
         "search_note": search_note,
         # PPT 编译依赖缺失不阻断其他环节：可用 uv run --with 隔离提供。
         "pptx_ready": python3_available and python_pptx_available,
+        # 1.8.1：导出就绪的顶层判据（与 pptx_ready 同值）——ready 只代表基础链路，
+        # 按顶层 ready 判断会误以为导出 PPTX 已就绪；导出侧统一看 export_ready。
+        "export_ready": python3_available and python_pptx_available,
         "pptx_blocking_issues": pptx_blocking_issues,
         "pptx_hint": (
             "SVG 编译导出缺 python-pptx：首选 `python3 -m pip install python-pptx XlsxWriter`；"
             "也可用 `uv run --with python-pptx --with XlsxWriter python3 ...` 隔离提供依赖（需已装 uv 且能联网）；"
+            "pip 报 externally-managed-environment（PEP 668）时改用 `uv run --with …`（推荐）"
+            "或 `python3 -m venv` 虚拟环境，确认风险后才用 `--break-system-packages`；"
             if pptx_blocking_issues else None
         ),
         "blocking_issues": blocking_issues,
         "ready": not blocking_issues,
         "guide_message": guide_message,
         "env_message": env_message,
-        "maas_platform_url": "https://platform.dknowc.cn/auth/#/login",
+        "maas_platform_url": MAAS_PLATFORM_URL,
         "environment_state": {
             "dependency_install_declined": bool(state.get("dependency_install_declined")),
         },

@@ -27,7 +27,7 @@ python3 {skillDir}/scripts/initialize.py
 
 - 基础依赖（`python3`/`requests`）缺失：暂停全部能力，按提示处理。
 - `python_pptx=false` 或 `xlsxwriter=false`：仅阻断 SVG 编译导出（Step 7），素材检索与 SVG 创作可先行；编译时**首选** `python3 -m pip install python-pptx XlsxWriter` 安装依赖；也可用 `uv run --with python-pptx --with XlsxWriter`（需已装 uv 且能联网）。
-- 需要检索的任务（主题模式、材料模式补检索）要求 `api_key_configured=true`；未配置时按 SKILL.md「统一 API Key 管理」引导，不得改用外部搜索（未开通检索就没有降级链，退路只有材料模式＋待核验标注）。
+- 需要检索的任务（主题模式、材料模式补检索）要求 `api_key_configured=true`；未配置时按 SKILL.md「检索凭证（OAuth 授权登录）」处理：实际检索需要时**同一回合**运行 `python3 {skillDir}/scripts/bootstrap.py --auto-login --json`（短授权卡 + 自动拉起 OAuth + 复检），仅咨询能力时运行 `bootstrap.py --json` 只出卡不弹；不得改用外部搜索（未开通检索就没有降级链，退路只有材料模式＋待核验标注）。
 
 ## Step 2 深知检索（主题模式；材料模式仅补缺口）
 
@@ -76,7 +76,7 @@ python3 {skillDir}/scripts/trusted_search.py "检索问题" --search-type 单值
 
 ## Step 4 提纲版溯源核验报告（执行过检索时必做）
 
-把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.10 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
+把提纲固化为**带角标的答案文件**并生成提纲版报告——与成稿版同一渲染内核（上游「溯源核验报告生成器」1.0.11 通用内核 + 本包 `config/trace_report.config.json`）、同一形式，让用户在确认结构方案的同时逐条核验事实依据。编制规范见 [`references/material_usage.md`](../references/material_usage.md) 第三节。
 
 **运行目录（1.7.0 起）**：报告管线把中间产物与报告写在会话工作区的独立运行目录，**不得写进 skill 安装目录**（脚本会直接拒绝）。**检索产物落点（1.7.6 起变更）**：`trusted_search.py -o` 的相对路径基准是 `--run` 目录，**不传 `--run` 则用当前工作目录**；旧版默认写 skill 安装目录的 `official-docs/search-results/`，该行为已取消：
 
@@ -250,8 +250,8 @@ python3 {skillDir}/scripts/deliver_outputs.py \
 
 **交付命令三条纪律**（确保交付落到当前会话的工作区）：
 1. **绝对路径调用、命令前不得 `cd`**——WorkBuddy 为会话拉起的命令行，默认工作目录就是当前会话工作区（`~/Workbuddy/<时间戳>/`）；一旦先 cd 到 skill 目录，脚本就丢了这条线索，只能退回「取最新时间戳工作区」的猜测，并发会话时会把产物交付到别的会话。
-2. **交付后核对 `dest_source`**：以 `workbuddy-cwd:` 开头＝精确命中当前会话；不确定时先 `pwd` 确认。
-3. **`dest_source` 非该前缀（或返回 `need_dest=true`）时**，用 `--dest <本次任务工作区目录>` 重跑，不得声称已交付。
+2. **交付后核对 `dest_source`**：`workbuddy-cwd:` / `workspace-root:` / `doubao-chat:` / `cwd` / `workbuddy:` / `workbuddy-env-proj:` / `env:` / `explicit` 且 `need_dest=false` ＝命中当前会话（`workspace-root:` ＝cwd 漂移进 `$RUN`，脚本自动回退到会话工作区根，不会复制进 `runs/` 子目录；`unknown` 表示未识别宿主、`dest-unusable` 表示目录不可用，按脚本 note 处理）；不确定时先 `pwd` 确认。
+3. **`need_dest=true`（如 `ambiguous` / `…-unresolved`）或 `dest-unusable` 时**，用 `--dest <本次任务工作区目录>` 重跑，不得声称已交付。
 
   按返回 JSON 处理：全部 `copied=true` → 向用户展示 `delivered` 路径；`need_dest=true` → 用 `--dest <宿主工作区目录>` 重跑后再交付。非宿主环境（本地直用）同样运行无害——探测不到宿主时如实用 `need_dest` 提示，直接展示 skill 内路径即可。
 - 不发送 SVG 源文件、内容包草稿、质检报告、`$RUN/` 内的临时报告与 input JSON 等中间产物，除非用户明确要看。

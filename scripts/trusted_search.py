@@ -9,6 +9,7 @@ MaterialLength=18000 为受控实测定档；成功判定 ret==0 且 content.cod
 """
 
 import argparse
+import html
 import json
 import os
 import re
@@ -255,10 +256,10 @@ def user_message_for_error(status_code=None, quota_exhausted=False):
                 " 看一下积分。新用户注册有免费积分，具体以平台页面为准。")
     if status_code == 401:
         return ("访问密钥校验没通过（密钥可能已失效），我重新获取一下密钥；"
-                "还不行的话需要重新验证手机号。")
+                "还不行的话请重新 OAuth 授权（python3 scripts/oauth.py login）。")
     if status_code == 403:
         return ("当前密钥没有检索权限（可能类型不符或已变更）。到 " + MAAS_PLATFORM_URL +
-                " 查看密钥权限，或重新验证手机号获取新密钥。")
+                " 查看密钥权限，或重新 OAuth 授权（python3 scripts/oauth.py login）。")
     if status_code and status_code >= 500:
         return "检索服务暂时异常，我稍后再试；持续异常的话先用已有材料做，政策数据处标「待核验」，不影响交付。"
     return "检索暂时没连上（网络波动），稍等我再试一次；持续失败的话先用已有材料做，政策数据处标「待核验」。"
@@ -359,6 +360,61 @@ def _short(text: Any, limit: int) -> str:
     if len(value) <= limit:
         return value
     return value[:limit].rstrip() + "..."
+
+
+# 1.8.1：接口偶发把整段 HTML（如 <table> 表格源码）当段落内容返回，
+# 直接展示/落盘会让「相关段落」外显原始标签、也不好清洗。展示与落盘前统一转纯文本：
+# 单元格之间留空格、行之间换行。
+_HTML_CELL_CLOSE_RE = re.compile(r"</(?:td|th)\s*>", re.I)
+_HTML_ROW_RE = re.compile(r"<tr\b[^>]*>(.*?)</tr\s*>", re.S | re.I)
+_HTML_CELL_RE = re.compile(r"<t[dh]\b[^>]*>(.*?)</t[dh]\s*>", re.S | re.I)
+_HTML_BLOCK_TAG_RE = re.compile(
+    r"</?(?:table|thead|tbody|tfoot|tr|div|p|br|li|ul|ol|h[1-6]|section|article)\b[^>]*>",
+    re.I,
+)
+_HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
+
+
+def _table_row_to_text(match: "re.Match") -> str:
+    """<tr>…</tr> → 一行（单元格以空格分隔），避免表格源码逐格换行。"""
+    cells = _HTML_CELL_RE.findall(match.group(1))
+    cleaned = [" ".join(_HTML_TAG_RE.sub(" ", cell).split()) for cell in cells]
+    return " ".join(item for item in cleaned if item) + "\n"
+
+
+def _plain_text(value: Any) -> str:
+    """把疑似 HTML 的段落文本转成可读纯文本；非 HTML 文本原样返回。"""
+    text = "" if value is None else str(value)
+    if "<" not in text or not _HTML_TAG_RE.search(text):
+        return text
+    text = re.sub(r"<script\b[^>]*>.*?</script>", " ", text, flags=re.S | re.I)
+    text = re.sub(r"<style\b[^>]*>.*?</style>", " ", text, flags=re.S | re.I)
+    if _HTML_ROW_RE.search(text):
+        text = _HTML_ROW_RE.sub(_table_row_to_text, text)
+    text = _HTML_CELL_CLOSE_RE.sub(" ", text)
+    text = _HTML_BLOCK_TAG_RE.sub("\n", text)
+    text = _HTML_TAG_RE.sub(" ", text)
+    text = html.unescape(text)
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
+
+
+def _sanitize_articles(body: Dict[str, Any]) -> None:
+    """把检索文章里 段落.内容/标题 与 全文 的 HTML 片段就地转纯文本（展示与落盘同一份）。"""
+    data = _data(body)
+    if not data:
+        return
+    for article in _articles(data):
+        paragraphs = article.get("段落")
+        if isinstance(paragraphs, list):
+            for para in paragraphs:
+                if not isinstance(para, dict):
+                    continue
+                for key in ("内容", "标题"):
+                    if isinstance(para.get(key), str):
+                        para[key] = _plain_text(para[key])
+        if isinstance(article.get("全文"), str):
+            article["全文"] = _plain_text(article["全文"])
 
 
 def _print_list(title: str, items: Any, fields: Iterable[str], max_items: int) -> None:
@@ -565,6 +621,7 @@ def main() -> None:
         pass
 
     body = _post(endpoint, api_key, payload, args.timeout, auth_result)
+    _sanitize_articles(body)   # 1.8.1：段落里的 HTML 片段转纯文本
     if args.json_only:
         # 落盘前校验业务码：错误响应不落盘、不报"已保存"
         _bail_if_biz_error(body)
